@@ -71,8 +71,13 @@ side with no legal move is told apart as mated or stalemated at every depth.
 - Move order: the stored best move, then captures by most valuable victim /
   least valuable attacker (promotions by the piece they make), then two killer
   moves per ply.
+- Principal variation search: after the first move, each move is tested with
+  a null window and searched in full only if it beats alpha.
 - Null-move pruning (not in check, not with few pieces left) and late-move
   reductions for quiet moves, re-searched in full when they beat alpha.
+- Near the horizon, a node whose static score is far above beta returns at
+  once (reverse futility), and at the last ply quiet moves that give no check
+  are skipped when the static score is far below alpha (futility).
 - A side in check is searched a ply deeper, including at the first ply past
   the horizon, so mates at the end of the line are seen.
 - A capture-only quiescence search settles exchanges before scoring.
@@ -104,14 +109,14 @@ the engine finds Scholar's mate and plays Bxa6 in Kiwipete. `test-rules.tex`
 plays castling both ways, en passant, under-promotion and each kind of draw,
 and checks that the engine promotes and finds an under-promotion fork.
 `test-endgame.tex` has the engine play both sides of king and queen, king and
-rook, and king and pawn against a lone king: it mates in 13 and 22 moves and
+rook, and king and pawn against a lone king: it mates in 8 and 13 moves and
 promotes the pawn. `test-bench.tex` reports best move, score and nodes for six
 positions.
 
 ## Speed
 
-About 2,000 nodes per second in XeTeX. The default depth is 4, which takes
-about 2 s per move in a typical middlegame. The six benchmark positions take
-29 s at depth 4, against 53 s for the version without the transposition
-table, killers and pruning. The whole demo (23 engine moves) builds in about
-50 s with an empty cache and under 4 s cached.
+The default depth is 4, about 1 s per move in a typical middlegame. The six
+benchmark positions take 16 s at depth 4 (53 s for the first version without
+the transposition table, killers and pruning) and 27 s at depth 5. The whole
+demo (23 engine moves) builds in about 26 s with an empty cache at depth 4,
+or 47 s with `\ChessSetDepth{5}`, and under 4 s cached.

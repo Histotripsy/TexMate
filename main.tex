@@ -12,9 +12,10 @@
 \maketitle
 
 Every engine move in this document is chosen while \TeX{} runs. The search is
-an iterative-deepening negamax with alpha--beta pruning, written in \TeX{}
+an iterative-deepening principal variation search, written in \TeX{}
 primitives over a block of count registers, with a transposition table,
-killer moves, null-move pruning, late-move reductions and check extensions.
+killer moves, null-move and futility pruning, late-move reductions and check
+extensions.
 A capture-only quiescence search settles exchanges before a position is
 scored. The score is material plus piece-square bonuses, with the king's
 tables blended from middlegame to endgame. The full rules are played: castling,

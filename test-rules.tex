@@ -4,7 +4,7 @@
 % \expect{square}{piece}: report a board square
 \def\expect#1#2{\ifnum\chsBd{#1}=#2 \else\typeout{FAIL square #1 holds \the\chsBd{#1}, expected #2}\fi}
 \def\report#1{\typeout{RULES #1: \chs@status\space [\chs@log]}}
-\def\chs@logitem#1{#1 }
+\def\chs@logitem#1#2{#2 }
 \begin{document}
 % castling both ways, then the rights are gone
 \ChessNewGame

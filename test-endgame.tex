@@ -1,7 +1,7 @@
 \documentclass{article}
 \usepackage{chess-engine}
 \makeatletter
-\def\chs@logitem#1{#1 }
+\def\chs@logitem#1#2{#2 }
 \newcount\plies
 % \playout{placement}{side}{depth}{max plies}: the engine plays both sides
 \def\playout#1#2#3#4{%

@@ -21,8 +21,14 @@
 \newcount\chs@lastfrom \newcount\chs@lastto \newcount\chs@lastside
 \newcount\chs@lastscore \newcount\chs@lastnodes \newcount\chs@move
 \newcount\chs@want \newcount\chs@base \newcount\chs@reps \newcount\chs@others
-\newif\ifchs@over
+\newcount\chs@sf \newcount\chs@st \newcount\chs@sfl \newcount\chs@spc
+\newcount\chs@sn \newcount\chs@sfile \newcount\chs@srank
+\newcount\chs@sa \newcount\chs@sb \newcount\chs@sc \newcount\chs@sd \newcount\chs@sm
+\newcount\chs@startside
+\newif\ifchs@over \newif\ifchs@check \newif\ifchs@cap \newif\ifchs@longnames
 \def\chs@log{}
+\def\chs@lastsan{}
+\def\chs@suffix{}
 \def\chs@status{}
 \def\chs@lastname{}
 \def\chs@gamekey{}
@@ -56,6 +62,7 @@
 \def\chs@fenA[#1]{\def\chs@fencr{#1}\@ifnextchar[\chs@fenB{\chs@fenB[-]}}
 \def\chs@fenB[#1]{\def\chs@fenep{#1}\chs@setup}
 \def\chs@auto{auto}
+\def\chs@version{e5}% part of the cache key; changes when the search does
 \def\chs@dash{-}
 \def\chs@setup{%
   \chs@n=0
@@ -90,10 +97,12 @@
   \global\chsGL=0
   \chsEvalFull
   \global\chsHI{0}=\chsHash
-  \xdef\chs@gamekey{\chs@keyloop{21}\chs@fenside\the\numexpr\chsCR\relax
+  \global\chs@startside=\chsSide
+  \xdef\chs@gamekey{\chs@version:\chs@keyloop{21}\chs@fenside\the\numexpr\chsCR\relax
     \ifx\chs@fenep\chs@dash-\else\chs@fenep\fi:}%
   \gdef\chs@log{}%
   \gdef\chs@lastname{}%
+  \gdef\chs@lastsan{}%
   \global\chs@lastfrom=0 \global\chs@lastto=0
   \chs@update}
 \def\chs@parsepl#1{%
@@ -120,10 +129,13 @@
 % game state after every move: mate, stalemate, and the drawing rules
 \def\chs@update{%
   \chsLegalList
+  \chsInCheck
+  \ifchsFound\global\chs@checktrue\else\global\chs@checkfalse\fi
+  \ifchs@check\gdef\chs@suffix{+}\else\gdef\chs@suffix{}\fi
   \ifnum\chsNLegal=0
     \global\chs@overtrue
-    \chsInCheck
-    \ifchsFound
+    \ifchs@check
+      \gdef\chs@suffix{\#}%
       \xdef\chs@status{Checkmate. \chs@sidename{-\chsSide} wins.}%
     \else
       \gdef\chs@status{Draw by stalemate.}%
@@ -140,8 +152,7 @@
       \gdef\chs@status{Draw by insufficient material.}%
     \else
       \global\chs@overfalse
-      \chsInCheck
-      \xdef\chs@status{\chs@sidename{\chsSide} to move\ifchsFound\space(in check)\fi.}%
+      \xdef\chs@status{\chs@sidename{\chsSide} to move\ifchs@check\space(in check)\fi.}%
     \fi\fi\fi
   \fi}
 % earlier occurrences of the current position since the last irreversible move
@@ -169,10 +180,64 @@
       \advance\chs@k 1 }%
   \fi}
 
+% ------------------------------------------------- standard notation (SAN)
+% \chs@san{move}: \chs@sanstr for a legal move of the side to move, without
+% the check sign. Needs the legal-move list of the position (\chsLG).
+\def\chs@filename#1{\ifcase\numexpr(#1)-10*(((#1)-5)/10)\relax\or a\or b\or c\or d\or e\or f\or g\or h\fi}
+\def\chs@rankname#1{\the\numexpr((#1)-5)/10-1\relax}
+\def\chs@eq{=}
+\def\chs@san#1{%
+  \chs@sf=\numexpr\chsFrom{#1}\relax
+  \chs@st=\numexpr\chsTarget{#1}\relax
+  \chs@sfl=\numexpr\chsFlag{#1}\relax
+  \chs@spc=\numexpr\chsAbs{\chsBd{\chs@sf}}\relax
+  \chs@capfalse
+  \ifnum\chsBd{\chs@st}=0 \else\chs@captrue\fi
+  \ifnum\chs@sfl=1 \chs@captrue\fi
+  \ifnum\chs@sfl=6
+    \ifnum\chs@st>\chs@sf \def\chs@sanstr{O-O}\else\def\chs@sanstr{O-O-O}\fi
+  \else\ifnum\chs@spc=1
+    \edef\chs@sanstr{\ifchs@cap\chs@filename\chs@sf x\fi\chs@sqname\chs@st
+      \ifnum\chs@sfl>1 \chs@eq\ifcase\chs@sfl\or\or N\or B\or R\or Q\fi\fi}%
+  \else
+    \chs@ambig
+    \edef\chs@sanstr{\ifcase\chs@spc\or\or N\or B\or R\or Q\or K\fi
+      \chs@disamb\ifchs@cap x\fi\chs@sqname\chs@st}%
+  \fi\fi}
+% another piece of the same kind that can reach the same square: name the
+% file, else the rank, else both
+\def\chs@ambig{%
+  \chs@sn=0 \chs@sfile=0 \chs@srank=0 \chs@sa=0
+  \chs@ambigloop
+  \ifnum\chs@sn=0 \def\chs@disamb{}%
+  \else\ifnum\chs@sfile=0 \edef\chs@disamb{\chs@filename\chs@sf}%
+  \else\ifnum\chs@srank=0 \edef\chs@disamb{\chs@rankname\chs@sf}%
+  \else \edef\chs@disamb{\chs@sqname\chs@sf}\fi\fi\fi}
+\def\chs@ambigloop{%
+  \ifnum\chs@sa<\chsNLegal
+    \advance\chs@sa 1
+    \chs@sb=\chsLG{\chs@sa}%
+    \ifnum\numexpr\chsTarget{\chs@sb}\relax=\chs@st
+      \chs@sc=\numexpr\chsFrom{\chs@sb}\relax
+      \ifnum\chs@sc=\chs@sf\else
+        \ifnum\numexpr\chsAbs{\chsBd{\chs@sc}}\relax=\chs@spc
+          \advance\chs@sn 1
+          \ifnum\numexpr\chs@sc-10*((\chs@sc-5)/10)\relax=\numexpr\chs@sf-10*((\chs@sf-5)/10)\relax
+            \advance\chs@sfile 1
+          \fi
+          \ifnum\numexpr(\chs@sc-5)/10\relax=\numexpr(\chs@sf-5)/10\relax
+            \advance\chs@srank 1
+          \fi
+        \fi
+      \fi
+    \fi
+    \expandafter\chs@ambigloop
+  \fi}
+
 \def\chs@play#1{%
   \global\chs@move=\numexpr#1\relax
+  \chs@san{\chs@move}%
   \xdef\chs@lastname{\chs@movename{\chs@move}}%
-  \xdef\chs@log{\unexpanded\expandafter{\chs@log}\noexpand\chs@logitem{\chs@lastname}}%
   \xdef\chs@gamekey{\chs@gamekey\chs@lastname.}%
   \global\chs@lastfrom=\numexpr\chsFrom{\chs@move}\relax
   \global\chs@lastto=\numexpr\chsTarget{\chs@move}\relax
@@ -181,30 +246,64 @@
   \chsFlip
   \global\advance\chsGL 1
   \global\chsHI{\chsGL}=\chsHash
-  \chs@update}
+  \chs@update
+  \xdef\chs@lastsan{\chs@sanstr\chs@suffix}%
+  \xdef\chs@log{\unexpanded\expandafter{\chs@log}%
+    \noexpand\chs@logitem{\chs@lastname}{\unexpanded\expandafter{\chs@lastsan}}}}
 
 % ---------------------------------------------------------------- moves
-% \ChessMove{e2e4}, \ChessMove{e1g1}, \ChessMove{e7e8n}: a move for the side
-% to move, checked for legality. A promotion without a letter makes a queen.
-\newcommand\ChessMove[1]{\chs@human#1\@nil}
-\def\chs@human#1#2#3#4#5\@nil{%
-  \chs@base=\numexpr120*(\@nameuse{chs@fl@#1}+10*(#2+1))+\@nameuse{chs@fl@#3}+10*(#4+1)\relax
-  \if\relax\detokenize{#5}\relax \chs@want=5 \else \chs@want=\@nameuse{chs@pr@#5}\relax \fi
+% \ChessMove{Nf3}, {exd5}, {O-O}, {e8=N}, {Qxf7#}, or the long form {e2e4},
+% {e1g1}, {e7e8n}: a move for the side to move, checked for legality. Check
+% signs, ! and ? are ignored; 0-0 works for O-O. A long-form promotion
+% without a letter makes a queen.
+\begingroup\catcode`\#=12 \gdef\chs@hashchar{#}\endgroup
+\edef\chs@letterO{\detokenize{O}}
+\newcommand\ChessMove[1]{%
+  \chs@normalize{#1}%
   \global\chs@move=0
-  \chs@n=0
-  \@whilenum\chs@n<\chsNLegal\do{%
-    \advance\chs@n 1
-    \ifnum\numexpr\chsMBase{\chsLG{\chs@n}}\relax=\chs@base
-      \chs@k=\numexpr\chsFlag{\chsLG{\chs@n}}\relax
-      \ifnum\chs@k>1 \ifnum\chs@k<6
-        \ifnum\chs@k=\chs@want \global\chs@move=\chsLG{\chs@n}\fi
-      \else \global\chs@move=\chsLG{\chs@n}\fi
-      \else \global\chs@move=\chsLG{\chs@n}\fi
-    \fi}%
+  \chs@sm=0
+  \let\chs@eq\@empty
+  \chs@matchloop
+  \def\chs@eq{=}%
   \ifnum\chs@move=0
-    \PackageError{chess-engine}{Illegal move #1#2#3#4#5}{}%
+    \PackageError{chess-engine}{Illegal or unrecognised move \chs@in}%
+      {Write moves as Nf3, exd5, O-O, e8=Q or as e2e4, e7e8q.}%
   \else
     \chs@play{\chs@move}%
+  \fi}
+% the input as catcode-12 characters, without spaces, +, #, !, ? and =
+\def\chs@normalize#1{%
+  \def\chs@in{}%
+  \edef\chs@raw{\detokenize{#1}}%
+  \expandafter\chs@normloop\chs@raw\@nil}
+\def\chs@normloop#1{%
+  \ifx\@nil#1\else
+    \chs@normchar{#1}%
+    \expandafter\chs@normloop
+  \fi}
+\def\chs@normchar#1{%
+  \if#1+\else\if#1!\else\if#1?\else\if#1=\else
+  \expandafter\if\chs@hashchar#1\else
+    \if#10\edef\chs@in{\chs@in\chs@letterO}\else\edef\chs@in{\chs@in#1}\fi
+  \fi\fi\fi\fi\fi}
+\def\chs@matchloop{%
+  \ifnum\chs@sm<\chsNLegal
+    \advance\chs@sm 1
+    \chs@try{\chsLG{\chs@sm}}%
+    \expandafter\chs@matchloop
+  \fi}
+\def\chs@try#1{%
+  \chs@sd=#1\relax
+  \chs@san{\chs@sd}%
+  \edef\chs@cand{\detokenize\expandafter{\chs@sanstr}}%
+  \ifx\chs@cand\chs@in \global\chs@move=\chs@sd \fi
+  \edef\chs@cand{\chs@movename{\chs@sd}}%
+  \edef\chs@cand{\detokenize\expandafter{\chs@cand}}%
+  \ifx\chs@cand\chs@in \global\chs@move=\chs@sd \fi
+  \ifnum\numexpr\chsFlag{\chs@sd}\relax=5
+    \edef\chs@cand{\chs@sqname{\chsFrom{\chs@sd}}\chs@sqname{\chsTarget{\chs@sd}}}%
+    \edef\chs@cand{\detokenize\expandafter{\chs@cand}}%
+    \ifx\chs@cand\chs@in \global\chs@move=\chs@sd \fi
   \fi}
 
 % engine move cache: one line per searched game state. The key is the start
@@ -303,10 +402,16 @@
   \endgroup}
 
 % ------------------------------------------------------------ reporting
+% \ChessNotation{short}: Nf3, O-O, exd6 (the default); \ChessNotation{long}:
+% g1f3, e1g1, e5d6. Affects \ChessLog, \ChessLastMove and \ChessLastInfo.
+\newcommand\ChessNotation[1]{%
+  \def\chs@tmp{#1}\def\chs@long{long}%
+  \ifx\chs@tmp\chs@long\chs@longnamestrue\else\chs@longnamesfalse\fi}
+\def\chs@shown#1#2{\ifchs@longnames#1\else#2\fi}
 \newcommand\ChessStatus{\chs@status}
-\newcommand\ChessLastMove{\chs@lastname}
+\newcommand\ChessLastMove{\chs@shown\chs@lastname\chs@lastsan}
 \newcommand\ChessLastInfo{%
-  \chs@sidename{\chs@lastside} played \texttt{\chs@lastname}
+  \chs@sidename{\chs@lastside} played \texttt{\ChessLastMove}
   (\ifnum\chs@lastscore>90000
      White mates in \the\numexpr(100001-\chs@lastscore)/2\relax,
    \else\ifnum\chs@lastscore<-90000
@@ -318,10 +423,12 @@
 \newcommand\ChessLog{%
   \begingroup
   \chs@n=0
-  \def\chs@logitem##1{%
+  \ifnum\chs@startside<0 \chs@n=1 \fi
+  \def\chs@logitem##1##2{%
     \advance\chs@n 1
-    \ifodd\chs@n \textbf{\the\numexpr(\chs@n+1)/2\relax.}~\fi
-    \texttt{##1} }%
+    \ifodd\chs@n \textbf{\the\numexpr(\chs@n+1)/2\relax.}~%
+    \else\ifnum\chs@n=2 \ifnum\chs@startside<0 \textbf{1\ldots}~\fi\fi\fi
+    \texttt{\chs@shown{##1}{##2}} }%
   \chs@log
   \endgroup}
 

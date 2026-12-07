@@ -1,0 +1,44 @@
+\documentclass{article}
+\usepackage{chess-engine}
+\makeatletter
+\def\chs@logitem#1#2{#2 }
+\def\expectlog#1#2{\edef\got{\chs@log}\edef\want{#2}%
+  \typeout{SAN #1: \ifx\got\want OK\else FAIL got [\got] want [\want]\fi}}
+\begin{document}
+\ChessNewGame
+\ChessMove{e4}\ChessMove{e5}\ChessMove{Nf3}\ChessMove{Nc6}\ChessMove{Bb5}\ChessMove{a6}
+\ChessMove{Ba4}\ChessMove{Nf6}\ChessMove{0-0}\ChessMove{Be7}\ChessMove{Re1}\ChessMove{b5}
+\ChessMove{Bb3}\ChessMove{d6}\ChessMove{c3}\ChessMove{O-O}
+\expectlog{Ruy Lopez}{e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O }
+% file, rank, and both
+\ChessFEN{4k3/8/8/8/8/5N2/8/1N2K3}{w}\ChessMove{Nbd2}
+\expectlog{file}{Nbd2 }
+\ChessFEN{4k3/8/8/R7/8/8/8/R3K3}{w}\ChessMove{R1a3}
+\expectlog{rank}{R1a3 }
+\ChessFEN{4k3/8/8/8/8/Q7/8/Q1Q1K3}{w}\ChessMove{Qa1b2}
+\expectlog{both}{Qa1b2 }
+% long-form input gives the same short names
+\ChessFEN{4k3/8/8/8/8/Q7/8/Q1Q1K3}{w}\ChessMove{c1b2}
+\expectlog{long input}{Qcb2 }
+% en passant, promotion with check, mate
+\ChessFEN{rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR}{b}[KQkq]
+\ChessMove{d5}\ChessMove{exd6}\ChessMove{cxd6}
+\expectlog{en passant}{d5 exd6 cxd6 }
+\ChessFEN{8/1P3k2/8/8/8/8/8/K7}{w}\ChessMove{b8=N}
+\ChessFEN{3r4/2P2k2/8/8/8/8/8/K7}{w}\ChessMove{cxd8=N+}
+\expectlog{promotion}{cxd8=N+ }
+\ChessFEN{8/1P3k2/8/8/8/8/8/K7}{w}\ChessMove{b8Q}
+\expectlog{promotion without =}{b8=Q }
+\ChessFEN{r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR}{w}\ChessMove{Qxf7#}
+\expectlog{mate}{Qxf7\# }
+\typeout{SAN status: \ChessStatus}
+% the engine's moves are named the same way
+\ChessFEN{6k1/5ppp/8/8/8/8/5PPP/3R2K1}{w}\ChessEngineMove
+\expectlog{engine mate}{Rd8\# }
+\typeout{SAN last: \ChessLastMove}
+\ChessNotation{long}\typeout{SAN last in long form: \ChessLastMove}\ChessNotation{short}
+% a game that starts with Black to move is numbered 1... d5
+\ChessFEN{rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR}{b}[KQkq]
+\ChessMove{d5}\ChessMove{exd5}\ChessMove{Qxd5}
+\setbox0\hbox{\ChessLog}\typeout{SAN numbering width \the\wd0}
+\end{document}

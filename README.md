@@ -6,14 +6,20 @@ A chess engine that plays while LaTeX compiles, with cute TikZ pieces.
 \usepackage{chess-engine}
 ...
 \ChessNewGame                 % or \ChessFEN{<placement>}{w|b}[KQkq][e3]
-\ChessMove{e2e4}              % a human move, checked for legality
-\ChessMove{e1g1}              % castling is the king's move
-\ChessMove{e7e8n}             % promotion; the letter defaults to q
-\ChessEngineMove              % the engine replies (depth 3; [n] or \ChessSetDepth{n})
+\ChessMove{e4}                % a human move, checked for legality
+\ChessMove{Nf3}               % standard notation: exd5, Nbd2, O-O, e8=N, Qxf7#
+\ChessMove{e7e5}              % or the long form: e1g1, e7e8n (letter defaults to q)
+\ChessEngineMove              % the engine replies (depth 4; [n] or \ChessSetDepth{n})
 \ChessEngineMoves{10}         % ten engine moves in a row
 \ChessBoard[7mm]              % draw the position
 \ChessStatus \ChessLog \ChessLastInfo \ChessLastMove
+\ChessNotation{long}          % show moves as e2e4 rather than e4 (default: short)
 ```
+
+Moves are shown in standard notation, with the disambiguating file or rank,
+`x` for captures, `=Q` for promotions, and `+` or `#` after checks and mates.
+Input may be either form; check signs, `!` and `?` are ignored, and `0-0`
+is read as `O-O`.
 
 `\ChessFEN` takes the piece placement and the side to move. The optional
 castling rights (`KQkq`, any subset, or `-`) default to every right whose king
@@ -39,8 +45,11 @@ file stays on disk by itself.
 | `chess-pieces.tex` | The TikZ pieces and board colours |
 | `main.tex` | Demo: self-play, a mate in one, a human move with an engine reply, special moves |
 | `test-perft.tex`, `test-deep.tex` | Move-generator counts against the published perft values |
-| `test-lists.tex` | Make/unmake restores board, evaluation and piece lists |
+| `test-lists.tex` | Make/unmake restores board, evaluation, hash, phase and piece lists |
 | `test-rules.tex` | Castling, en passant, promotion and every draw through the LaTeX interface |
+| `test-san.tex` | Standard notation: disambiguation, captures, promotions, checks, input forms |
+| `test-endgame.tex` | The engine mates with king and queen, and with king and rook |
+| `test-bench.tex` | Best move, score and nodes for six positions |
 
 ## Rules
 
@@ -105,4 +114,4 @@ About 2,000 nodes per second in XeTeX. The default depth is 4, which takes
 about 2 s per move in a typical middlegame. The six benchmark positions take
 29 s at depth 4, against 53 s for the version without the transposition
 table, killers and pruning. The whole demo (23 engine moves) builds in about
-55 s with an empty cache and under 4 s cached.
+50 s with an empty cache and under 4 s cached.

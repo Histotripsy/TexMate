@@ -13,10 +13,11 @@
 
 Every engine move in this document is chosen while \TeX{} runs. The search is
 an iterative-deepening negamax with alpha--beta pruning, written in \TeX{}
-primitives over a block of count registers. Captures are searched first, most
-valuable victim first, and a capture-only quiescence search settles exchanges
-before a position is scored. The score is material plus piece-square bonuses,
-updated as moves are made and unmade. The full rules are played: castling,
+primitives over a block of count registers, with a transposition table,
+killer moves, null-move pruning, late-move reductions and check extensions.
+A capture-only quiescence search settles exchanges before a position is
+scored. The score is material plus piece-square bonuses, with the king's
+tables blended from middlegame to endgame. The full rules are played: castling,
 en passant, promotion to any piece, and draws by stalemate, threefold
 repetition, the fifty-move rule and insufficient material. Searched positions
 are cached in \texttt{main.chesscache}, so recompiling an unchanged game does
@@ -57,35 +58,36 @@ White to move. The black king is boxed in behind its own pawns.
 
 \section*{3. Saving the queen}
 
-White's queen came out early. A human plays \texttt{g8f6} for Black, attacking
+White's queen came out early. A human plays \texttt{Nf6} for Black, attacking
 it, and the engine answers for White.
 
 \ChessFEN{r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR}{b}
-\ChessMove{g8f6}
+\ChessMove{Nf6}
 \begin{center}
 \begin{tabular}{@{}c@{\qquad}c@{}}
 \ChessBoard[6mm] & \ChessEngineMove\ChessBoard[6mm] \\[2pt]
-\small after \texttt{g8f6} & \small engine reply
+\small after \texttt{Nf6} & \small engine reply
 \end{tabular}
 \end{center}
+\textbf{Moves:} \ChessLog\par
 \textbf{Engine:} \ChessLastInfo.
 
 \section*{4. Special moves}
 
-Castling is written as the king's move, \texttt{e1g1}. A pawn that has just
-made a double step can be taken en passant. In the third position the engine
+Castling is written \texttt{O-O} or \texttt{O-O-O}. A pawn that has just made
+a double step can be taken en passant. In the third position the engine
 promotes to a knight, because the knight checks the king and forks the queen.
 
 \begin{center}
 \begin{tabular}{@{}c@{\quad}c@{\quad}c@{}}
 \ChessNewGame
-\ChessMove{e2e4}\ChessMove{e7e5}\ChessMove{g1f3}\ChessMove{b8c6}%
-\ChessMove{f1c4}\ChessMove{g8f6}\ChessMove{e1g1}\ChessBoard[4.6mm] &
+\ChessMove{e4}\ChessMove{e5}\ChessMove{Nf3}\ChessMove{Nc6}%
+\ChessMove{Bc4}\ChessMove{Nf6}\ChessMove{O-O}\ChessBoard[4.6mm] &
 \ChessFEN{rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR}{b}[KQkq]%
-\ChessMove{d7d5}\ChessMove{e5d6}\ChessBoard[4.6mm] &
+\ChessMove{d5}\ChessMove{exd6}\ChessBoard[4.6mm] &
 \ChessFEN{8/2q1P1k1/8/8/8/8/8/K7}{w}%
 \ChessEngineMove\ChessBoard[4.6mm] \\[2pt]
-\small White castles, \texttt{e1g1} & \small \texttt{d7d5}, then \texttt{e5d6} &
+\small White castles, \texttt{O-O} & \small \texttt{d5}, then \texttt{exd6} &
 \small engine plays \texttt{\ChessLastMove}
 \end{tabular}
 \end{center}
@@ -95,10 +97,11 @@ promotes to a knight, because the knight checks the king and forks the queen.
 
 \begin{verbatim}
 \ChessNewGame                  % or \ChessFEN{<placement>}{w|b}[KQkq][e3]
-\ChessMove{e2e4}               % your move, checked for legality
-\ChessMove{e7e8n}              % promotion; the letter defaults to q
+\ChessMove{e4}                 % your move: Nf3, exd5, O-O, e8=N, Qxf7#
+\ChessMove{e7e5}               % or the long form; checked for legality
 \ChessEngineMove               % engine reply; [n] or \ChessSetDepth{n} for depth
 \ChessBoard[7mm]  \ChessStatus  \ChessLog  \ChessLastInfo
+\ChessNotation{long}           % show moves as e7e5 instead of e5
 \end{verbatim}
 Add a move, recompile, and the engine answers. \verb|\ChessStatus| reports
 check, mate, and every kind of draw.

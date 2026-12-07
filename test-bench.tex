@@ -1,0 +1,14 @@
+\documentclass{article}
+\usepackage{chess-engine}
+\makeatletter
+% \bench{placement}{side}{depth}: best move, score and nodes
+\def\bench#1#2#3{\ChessFEN{#1}{#2}\chsThink{#3}%
+  \typeout{BENCH d#3 \chs@movename{\chsBestMove}\space score \the\chsRootScore\space nodes \the\chsNodes\space :: #1}}
+\begin{document}
+\bench{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}{4}
+\bench{r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R}{w}{4}
+\bench{r1bq1rk1/pp2bppp/2n1pn2/2pp4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1}{w}{4}
+\bench{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}{4}
+\bench{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}{5}
+\bench{r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR}{w}{4}
+\end{document}

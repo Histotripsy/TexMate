@@ -15,12 +15,12 @@
 \newcount\chsFirstReg
 \edef\chsBase{\the\allocationnumber}%
 \count255=1
-\loop\ifnum\count255<9760
+\loop\ifnum\count255<26544
   \expandafter\newcount\csname chs@reg@\the\count255\endcsname
   \advance\count255 by 1
 \repeat
 \newcount\chsLastReg
-\ifnum\allocationnumber=\numexpr\chsBase+9760\relax\else
+\ifnum\allocationnumber=\numexpr\chsBase+26544\relax\else
   \errmessage{chess-engine: count registers are not contiguous}%
 \fi
 
@@ -45,6 +45,15 @@
 \def\chsOSZ{8600}  % per ply: saved hash
 \def\chsOCS{8620}  % per ply: square of the captured piece
 \def\chsOHI{8700}  % hashes of the game and search path, 1024
+\def\chsOSP{9760}  % per ply: saved game phase
+\def\chsOBM{9780}  % per ply: best move found
+\def\chsOKA{9800}\def\chsOKB{9820}% per ply: two killer moves
+\def\chsOAO{9840}  % per ply: alpha on entry
+\def\chsOSK{9860}  % per ply: moves placed ahead of capture ordering
+\def\chsOKW{9880}\def\chsOKX{10000}% king endgame minus middlegame, white, black
+\def\chsOPW{10120} % game-phase weight per piece type
+\def\chsOTT{10140} % transposition table, 4096 entries x (key, move, score, depth)
+\def\chsOIC{26524} % per ply: 1 when the side to move is in check
 
 \def\chsBd#1{\count\numexpr\chsBase+#1\relax}%
 \def\chsPS#1#2{\count\numexpr\chsBase+\chsOPS+((#1)+6)*120+#2\relax}%
@@ -76,6 +85,20 @@
 \def\chsNP#1{\count\numexpr\chsBase+\chsONP+(1-(#1))/2\relax}%
 \def\chsKS#1{\count\numexpr\chsBase+\chsOKS+(1-(#1))/2\relax}%
 \def\chsPI#1{\count\numexpr\chsBase+\chsOPI+#1\relax}%
+\def\chsSP#1{\count\numexpr\chsBase+\chsOSP+#1\relax}%
+\def\chsBM#1{\count\numexpr\chsBase+\chsOBM+#1\relax}%
+\def\chsKA#1{\count\numexpr\chsBase+\chsOKA+#1\relax}%
+\def\chsKB#1{\count\numexpr\chsBase+\chsOKB+#1\relax}%
+\def\chsAO#1{\count\numexpr\chsBase+\chsOAO+#1\relax}%
+\def\chsSK#1{\count\numexpr\chsBase+\chsOSK+#1\relax}%
+\def\chsIC#1{\count\numexpr\chsBase+\chsOIC+#1\relax}%
+\def\chsKW#1{\count\numexpr\chsBase+\chsOKW+#1\relax}%
+\def\chsKX#1{\count\numexpr\chsBase+\chsOKX+#1\relax}%
+\def\chsPW#1{\count\numexpr\chsBase+\chsOPW+#1\relax}%
+\def\chsTK#1{\count\numexpr\chsBase+\chsOTT+4*(#1)\relax}%
+\def\chsTM#1{\count\numexpr\chsBase+\chsOTT+4*(#1)+1\relax}%
+\def\chsTS#1{\count\numexpr\chsBase+\chsOTT+4*(#1)+2\relax}%
+\def\chsTD#1{\count\numexpr\chsBase+\chsOTT+4*(#1)+3\relax}%
 
 \newcount\chsSide \newcount\chsEval \newcount\chsRet \newcount\chsBestMove
 \newcount\chsNodes \newcount\chsNCap \newcount\chsNQ \newcount\chsGP
@@ -89,8 +112,12 @@
 \newcount\chsRK \newcount\chsRQ \newcount\chsRk \newcount\chsRq
 \newcount\chsAq \newcount\chsAs \newcount\chsAr \newcount\chsAd
 \newcount\chsRa \newcount\chsRb \newcount\chsRnd
+\newcount\chsPhase \newcount\chsTI \newcount\chsTKey \newcount\chsHMv \newcount\chsZS
+\newcount\chsYa \newcount\chsYb \newcount\chsYc \newcount\chsYd
+\newcount\chsWf \newcount\chsWr \newcount\chsBf \newcount\chsBr
 \newif\ifchsFound
 \newif\ifchsAtt
+\newif\ifchsExtend \chsExtendtrue % search checks a ply deeper
 \newif\ifchsQuiet \chsQuiettrue % false: captures only (capturing promotions to a queen)
 
 % |x| as an expandable integer expression
@@ -169,17 +196,38 @@
  -10,-20,-20,-20,-20,-20,-20,-10,
   20, 20,  0,  0,  0,  0, 20, 20,
   20, 30, 10,  0,  0, 10, 30, 20}%
+% The king's endgame table, stored as its difference from the middlegame
+% table above. The evaluation blends it in as pieces come off the board.
+\chsXa=0 \chsXb=0
+\@for\chs@v:=%
+ -50,-40,-30,-20,-20,-30,-40,-50,
+ -30,-20,-10,  0,  0,-10,-20,-30,
+ -30,-10, 20, 30, 30, 20,-10,-30,
+ -30,-10, 30, 40, 40, 30,-10,-30,
+ -30,-10, 30, 40, 40, 30,-10,-30,
+ -30,-10, 20, 30, 30, 20,-10,-30,
+ -30,-30,  0,  0,  0,  0,-30,-30,
+ -50,-30,-30,-30,-30,-30,-30,-50\do{%
+  \global\chsKW{21+\chsXb+10*(7-\chsXa)}=%
+    \numexpr\chs@v-\chsPS{6}{21+\chsXb+10*(7-\chsXa)}+20000\relax
+  \global\chsKX{21+\chsXb+10*\chsXa}=-\chsKW{21+\chsXb+10*(7-\chsXa)}%
+  \advance\chsXb 1
+  \ifnum\chsXb=8 \chsXb=0 \advance\chsXa 1 \fi}%
+% game phase: 24 with all pieces on the board, 0 with pawns and kings only
+\global\chsPW{2}=1 \global\chsPW{3}=1 \global\chsPW{4}=2 \global\chsPW{5}=4
 
 % ---------------------------------------------------------- hash keys
 % Park-Miller minimal standard generator (Schrage's method keeps every
-% product below 2^31); keys are scaled to 20 bits so that sums cannot overflow.
+% product below 2^31). Keys have 25 bits: a position sums at most 34 keys,
+% which stays below 2^31, and two positions collide about once in 2^25.
 \chsRnd=20261207
+% (global, so that a group around a loop does not restart the sequence)
 \def\chsNextRnd{%
-  \chsXd=\numexpr\chsRnd/127773\relax
-  \ifnum\numexpr\chsXd*127773\relax>\chsRnd \advance\chsXd -1 \fi
-  \chsRnd=\numexpr16807*(\chsRnd-\chsXd*127773)-2836*\chsXd\relax
-  \ifnum\chsRnd<0 \advance\chsRnd 2147483647 \fi}%
-\def\chsRndKey{\numexpr\chsRnd/2048\relax}%
+  \global\chsXd=\numexpr\chsRnd/127773\relax
+  \ifnum\numexpr\chsXd*127773\relax>\chsRnd \global\advance\chsXd -1 \fi
+  \global\chsRnd=\numexpr16807*(\chsRnd-\chsXd*127773)-2836*\chsXd\relax
+  \ifnum\chsRnd<0 \global\advance\chsRnd 2147483647 \fi}%
+\def\chsRndKey{\numexpr\chsRnd/64\relax}%
 \chsXa=-6
 \loop\ifnum\chsXa<7
   \chsXb=0
@@ -193,6 +241,7 @@
 \loop\ifnum\chsXa<16 \chsNextRnd \global\chsZC{\chsXa}=\chsRndKey \advance\chsXa 1 \repeat
 \chsXa=1
 \loop\ifnum\chsXa<120 \chsNextRnd \global\chsZE{\chsXa}=\chsRndKey \advance\chsXa 1 \repeat
+\chsNextRnd \global\chsZS=\chsRndKey % added when Black is to move
 
 % ------------------------------------------------- position from scratch
 % evaluation, hash, piece lists and king squares built from the board
@@ -201,6 +250,7 @@
   \global\chsHash=\numexpr\chsZC{\chsCR}+\chsZE{\chsEP}\relax
   \global\chsNP{1}=0
   \global\chsNP{-1}=0
+  \global\chsPhase=0
   \global\chsT=21
   \chsEvalLoop}%
 \def\chsEvalLoop{%
@@ -209,6 +259,7 @@
     \ifnum\chsV=7 \else\ifnum\chsV=0 \else
       \global\advance\chsEval\chsPS{\chsV}{\chsT}%
       \global\advance\chsHash\chsZ{\chsV}{\chsT}%
+      \global\advance\chsPhase\chsPW{\chsAbs{\chsV}}%
       \ifnum\chsV>0 \global\chsXb=1 \else \global\chsXb=-1 \fi
       \global\advance\chsNP{\chsXb} 1
       \global\chsPL{\chsXb}{\chsNP{\chsXb}}=\chsT
@@ -328,7 +379,7 @@
 \def\chsSlideLoop{%
   \global\chsV=\chsBd{\chsS}%
   \ifnum\chsV=0
-    \chsAdd{\chsS}%
+    \ifchsQuiet \chsAdd{\chsS}\fi
     \global\advance\chsS\chsD
     \expandafter\chsSlideLoop
   \else
@@ -339,15 +390,17 @@
 % pawns: pushes, double pushes, captures, en passant, promotions
 \def\chsGenPawn{%
   \global\chsS=\numexpr\chsT+10*\chsSide\relax
-  \global\chsV=\chsBd{\chsS}%
-  \ifnum\chsV=0
-    \chsIfLastRank{\chsS}{\ifchsQuiet\chsPromote{\chsS}\fi}{%
-      \chsAdd{\chsS}%
-      \ifnum\chsSide=1
-        \ifnum\chsT<39 \chsPawnDouble \fi
-      \else
-        \ifnum\chsT>80 \chsPawnDouble \fi
-      \fi}%
+  \ifchsQuiet
+    \global\chsV=\chsBd{\chsS}%
+    \ifnum\chsV=0
+      \chsIfLastRank{\chsS}{\chsPromote{\chsS}}{%
+        \chsAdd{\chsS}%
+        \ifnum\chsSide=1
+          \ifnum\chsT<39 \chsPawnDouble \fi
+        \else
+          \ifnum\chsT>80 \chsPawnDouble \fi
+        \fi}%
+    \fi
   \fi
   \chsPawnCap{\chsS-1}%
   \chsPawnCap{\chsS+1}}%
@@ -370,7 +423,9 @@
       \ifnum\numexpr#1\relax=\chsEP \chsAddTac{#1}{1}\fi
     \fi
   \fi}%
-% castling: rights, empty squares, and no attacked square on the king's path
+% castling: rights, empty squares, the king not in check and the square it
+% passes not attacked. A king that lands in check is caught like any other
+% move that leaves the king attacked.
 \def\chsGenCastle{%
   \ifnum\chsSide=1
     \ifnum\chsT=25
@@ -392,11 +447,8 @@
         \ifchsAtt\else
           \chsAttacked{#2}{#5}%
           \ifchsAtt\else
-            \chsAttacked{#1}{#5}%
-            \ifchsAtt\else
-              \global\advance\chsNQ 1
-              \global\chsQT{\chsNQ}=\numexpr8*(\chsT*120+#1)+6\relax
-            \fi
+            \global\advance\chsNQ 1
+            \global\chsQT{\chsNQ}=\numexpr8*(\chsT*120+#1)+6\relax
           \fi
         \fi
       \fi
@@ -428,6 +480,7 @@
   \global\chsSE{#1}=\chsEP
   \global\chsSH{#1}=\chsHM
   \global\chsSR{#1}=\numexpr\chsCR\relax
+  \global\chsSP{#1}=\chsPhase
   \global\chsMO{#1}=\chsBd{\chsF}%
   \ifnum\chsFl=1
     \global\chsCSq=\numexpr\chsTo-10*\chsSide\relax
@@ -437,7 +490,10 @@
   \global\chsCS{#1}=\chsCSq
   \global\chsCP{#1}=\chsBd{\chsCSq}%
   \global\chsP=\chsMO{#1}%
-  \ifnum\chsFl>1 \ifnum\chsFl<6 \global\chsP=\numexpr\chsFl*\chsSide\relax \fi\fi
+  \ifnum\chsFl>1 \ifnum\chsFl<6
+    \global\chsP=\numexpr\chsFl*\chsSide\relax
+    \global\advance\chsPhase\chsPW{\chsFl}%
+  \fi\fi
   \global\advance\chsEval\numexpr
     \chsPS{\chsP}{\chsTo}-\chsPS{\chsMO{#1}}{\chsF}-\chsPS{\chsCP{#1}}{\chsCSq}\relax
   \global\advance\chsHash\numexpr
@@ -447,6 +503,7 @@
   \global\chsBd{\chsF}=0
   % piece lists: drop the captured piece (the side's last entry fills its slot)
   \ifnum\chsCP{#1}=0 \else
+    \global\advance\chsPhase-\chsPW{\chsAbs{\chsCP{#1}}}%
     \global\chsXb=\chsPI{\chsCSq}%
     \global\chsCI{#1}=\chsXb
     \global\chsXc=\chsPL{-\chsSide}{\chsNP{-\chsSide}}%
@@ -515,6 +572,7 @@
   \global\chsHash=\chsSZ{#1}%
   \global\chsEP=\chsSE{#1}%
   \global\chsHM=\chsSH{#1}%
+  \global\chsPhase=\chsSP{#1}%
   % unpack the rights; floor(x/n) = (2x-n+1)/(2n) under rounding division
   \global\chsXb=\chsSR{#1}%
   \global\chsRq=\numexpr(2*\chsXb-7)/16\relax
@@ -542,6 +600,71 @@
   \fi\fi}%
 
 % -------------------------------------------------------------- search
+% \chsStatic: the score from the side to move's view, in \chsScore. Material
+% and piece-square terms, the king tables blended by game phase, and in the
+% endgame a pull of the losing king to the edge and of the winning king to it.
+\def\chsStatic{%
+  \global\chsYa=\numexpr24-\chsPhase\relax
+  \ifnum\chsYa<0 \global\chsYa=0 \fi
+  \global\chsScore=\numexpr\chsEval+\chsYa*(\chsKW{\chsKS{1}}+\chsKX{\chsKS{-1}})/24\relax
+  \ifnum\chsPhase<7 \chsMopUp \fi
+  \global\chsScore=\numexpr\chsSide*\chsScore\relax}%
+% file and rank, 0..7, of a square
+\def\chsFR#1#2#3{%
+  \global#3=\numexpr((#1)-5)/10\relax
+  \global#2=\numexpr(#1)-10*#3-1\relax
+  \global\advance#3 -2\relax}%
+% distance of a square from the four centre squares
+\def\chsCD#1#2{(\ifnum#1<4 (3-#1)\else(#1-4)\fi+\ifnum#2<4 (3-#2)\else(#2-4)\fi)}%
+\def\chsMopUp{%
+  \chsFR{\chsKS{1}}\chsWf\chsWr
+  \chsFR{\chsKS{-1}}\chsBf\chsBr
+  \global\chsYb=\numexpr4*(14-\chsAbs{\chsWf-\chsBf}-\chsAbs{\chsWr-\chsBr})\relax
+  \ifnum\chsScore>300
+    \global\advance\chsScore\numexpr\chsYb+10*\chsCD\chsBf\chsBr\relax
+  \else\ifnum\chsScore<-300
+    \global\advance\chsScore-\numexpr\chsYb+10*\chsCD\chsWf\chsWr\relax
+  \fi\fi}%
+
+% transposition table slot of the current position: \chsTKey, \chsTI
+\def\chsTTIndex{%
+  \global\chsTKey=\numexpr\chsHash+(1-\chsSide)/2*\chsZS\relax
+  \global\chsTI=\numexpr\chsTKey/4096\relax
+  \ifnum\numexpr\chsTI*4096\relax>\chsTKey \global\advance\chsTI -1 \fi
+  \global\chsTI=\numexpr\chsTKey-4096*\chsTI\relax}%
+% \chsProbe{ply}{depth}: take the stored move for ordering; \ifchsFound and
+% \chsRet when the stored result settles this node. Mate scores are stored
+% relative to the node and converted back here.
+\def\chsProbe#1#2{%
+  \chsTTIndex
+  \ifnum\chsTK{\chsTI}=\chsTKey
+    \global\chsHMv=\chsTM{\chsTI}%
+    \global\chsYa=\chsTD{\chsTI}%
+    \global\chsYb=\numexpr(\chsYa-4)/8\relax
+    \ifnum\chsYb<#2 \else
+      \global\chsYa=\numexpr\chsYa-8*\chsYb\relax
+      \global\chsYc=\chsTS{\chsTI}%
+      \ifnum\chsYc>90000 \global\advance\chsYc-#1 \fi
+      \ifnum\chsYc<-90000 \global\advance\chsYc#1 \fi
+      \ifcase\chsYa
+      \or \ifnum\chsYc>\chsAL{#1}\else\global\chsFoundtrue\fi
+      \or \ifnum\chsYc<\chsBE{#1}\else\global\chsFoundtrue\fi
+      \or \global\chsFoundtrue
+      \fi
+      \ifchsFound \global\chsRet=\chsYc \fi
+    \fi
+  \fi}%
+% \chsStore{ply}{depth}: bound in \chsYa (1 upper, 2 lower, 3 exact)
+\def\chsStore#1#2{%
+  \chsTTIndex
+  \global\chsTK{\chsTI}=\chsTKey
+  \global\chsTM{\chsTI}=\chsBM{#1}%
+  \global\chsYc=\chsRet
+  \ifnum\chsYc>90000 \global\advance\chsYc#1 \fi
+  \ifnum\chsYc<-90000 \global\advance\chsYc-#1 \fi
+  \global\chsTS{\chsTI}=\chsYc
+  \global\chsTD{\chsTI}=\numexpr8*#2+\chsYa\relax}%
+
 % \chsSearch{ply}{depth}: negamax, result in \chsRet (side to move's view)
 \def\chsSearch#1#2{%
   \global\advance\chsNodes 1
@@ -553,25 +676,87 @@
   \ifchsFound
     \global\chsRet=0
   \else
-    \ifnum#2>0 \chsFull{#1}{#2}\else \chsQuiesce{#1}{#2}\fi
+    % a side in check is searched a ply deeper, and at the first ply of the
+    % capture search it may not stand pat (so a check at the horizon is seen)
+    \global\chsIC{#1}=0
+    \ifnum#2<0 \else
+      \chsInCheck
+      \ifchsFound \global\chsIC{#1}=1 \fi
+    \fi
+    \global\chsYd=#2\relax
+    \ifnum\chsIC{#1}=1 \ifnum#1>0 \ifchsExtend
+      \ifnum\chsYd>0
+        \ifnum\numexpr#1+#2\relax<10 \global\advance\chsYd 1 \fi
+      \else
+        \ifnum\chsYd=0 \ifnum#1<10 \global\chsYd=1 \fi\fi
+      \fi
+    \fi\fi\fi
+    \ifnum\chsYd>0
+      \edef\chsCall{\noexpand\chsFull{#1}{\the\chsYd}}\chsCall
+    \else \chsQuiesce{#1}{#2}\fi
   \fi}%
 \def\chsFull#1#2{%
-  \chsGen{#1}%
-  \ifnum#1=0 \chsRootOrder \fi
-  \global\chsBS{#1}=-1000000
-  \global\chsIX{#1}=0
-  \chsLoop{#1}{#2}%
-  % no legal move: every move left the king en prise (or there were none)
-  \ifnum\chsBS{#1}<\numexpr#1-99998\relax
-    \chsInCheck
-    \ifchsFound \global\chsRet=\numexpr#1-100000\relax \else \global\chsRet=0 \fi
-  \else
-    \global\chsRet=\chsBS{#1}%
+  \global\chsAO{#1}=\chsAL{#1}%
+  \global\chsHMv=0
+  \global\chsFoundfalse
+  \ifnum#1>0 \chsProbe{#1}{#2}\else \global\chsHMv=\chsBestMove \fi
+  \global\chsBM{#1}=\chsHMv
+  % null move: if passing still holds beta, a real move will too. Not in
+  % check, and not with few pieces left, where passing can be the best move.
+  \ifchsFound\else
+    \ifnum#1>0 \ifnum#2>2 \ifnum\chsIC{#1}=0 \ifnum\chsPhase>3
+      \ifnum\chsBE{#1}<90000 \chsTryNull{#1}{#2}\fi
+    \fi\fi\fi\fi
+  \fi
+  \ifchsFound\else
+    \chsGen{#1}%
+    \global\chsHMv=\chsBM{#1}%
+    \chsOrder{#1}%
+    \global\chsBS{#1}=-1000000
+    \global\chsBM{#1}=0
+    \global\chsIX{#1}=0
+    \chsLoop{#1}{#2}%
+    % no legal move: every move left the king en prise (or there were none)
+    \ifnum\chsBS{#1}<\numexpr#1-99998\relax
+      \ifnum\chsIC{#1}=1 \global\chsRet=\numexpr#1-100000\relax \else \global\chsRet=0 \fi
+      \global\chsBM{#1}=0
+      \global\chsYa=3
+    \else
+      \global\chsRet=\chsBS{#1}%
+      \ifnum\chsRet>\chsAO{#1}%
+        \ifnum\chsRet<\chsBE{#1}\global\chsYa=3 \else\global\chsYa=2 \fi
+      \else \global\chsYa=1 \fi
+    \fi
+    \chsStore{#1}{#2}%
+  \fi}%
+\def\chsTryNull#1#2{%
+  \chsStatic
+  \ifnum\chsScore<\chsBE{#1}\else
+    \global\chsSE{#1}=\chsEP
+    \global\chsSZ{#1}=\chsHash
+    \global\chsSH{#1}=\chsHM
+    \global\advance\chsHash-\chsZE{\chsEP}%
+    \global\chsEP=0
+    \global\chsHM=0
+    \chsFlip
+    \global\chsAL{#1+1}=-\chsBE{#1}%
+    \global\chsBE{#1+1}=\numexpr1-\chsBE{#1}\relax
+    \edef\chsCall{\noexpand\chsSearch{\the\numexpr#1+1}{\the\numexpr#2-3}}%
+    \chsCall
+    \chsFlip
+    \global\chsEP=\chsSE{#1}%
+    \global\chsHash=\chsSZ{#1}%
+    \global\chsHM=\chsSH{#1}%
+    \global\chsFoundfalse
+    \ifnum-\chsRet<\chsBE{#1}\else
+      \global\chsRet=\chsBE{#1}%
+      \global\chsFoundtrue
+    \fi
   \fi}%
 % quiescence: stand pat, then captures, best victim first. A promotion push is
 % left to the full-width search, which otherwise put promotions off forever.
 \def\chsQuiesce#1#2{%
-  \global\chsScore=\numexpr\chsSide*\chsEval\relax
+  \chsStatic
   \ifnum#1>10
     \global\chsRet=\chsScore
   \else\ifnum\chsScore<\chsBE{#1}%
@@ -580,12 +765,61 @@
     \global\chsQuietfalse
     \chsGen{#1}%
     \global\chsQuiettrue
+    \global\chsSK{#1}=0
     \global\chsIX{#1}=0
     \chsLoop{#1}{#2}%
     \global\chsRet=\chsBS{#1}%
   \else
     \global\chsRet=\chsScore
   \fi\fi}%
+% move order: the stored (or previous iteration's) best move first, then the
+% captures by victim and attacker, then this ply's two killer moves
+\def\chsOrder#1{%
+  \global\chsYd=#1\relax
+  \global\chsSK{#1}=0
+  \global\chsK=\numexpr#1*256\relax
+  \global\chsYa=0 \global\chsYb=0 \global\chsYc=0
+  \global\chsJ=0
+  \global\chsI=\chsCN{#1}%
+  \chsOrderScan
+  \ifnum\chsYa>0
+    \global\chsM=\chsMV{\chsK+\chsYa}%
+    \global\chsJ=\chsYa
+    \chsOrderShift
+    \global\chsMV{\chsK+1}=\chsM
+    \global\chsSK{#1}=1
+    \ifnum\chsYa>\chsNC{#1}\global\advance\chsNC{#1} 1 \fi
+    \ifnum\chsYb>0 \ifnum\chsYb<\chsYa \global\advance\chsYb 1 \fi\fi
+    \ifnum\chsYc>0 \ifnum\chsYc<\chsYa \global\advance\chsYc 1 \fi\fi
+  \fi
+  \global\chsJ=\numexpr\chsNC{#1}+1\relax
+  \ifnum\chsYb>0
+    \chsOrderSwap\chsYb
+    \ifnum\chsYc=\chsJ \global\chsYc=\chsYb \fi
+    \global\advance\chsJ 1
+  \fi
+  \ifnum\chsYc>0 \chsOrderSwap\chsYc \fi}%
+\def\chsOrderScan{%
+  \ifnum\chsJ<\chsI
+    \global\advance\chsJ 1
+    \global\chsM=\chsMV{\chsK+\chsJ}%
+    \ifnum\chsM=\chsHMv \global\chsYa=\chsJ
+    \else\ifnum\chsJ>\chsNC{\chsYd}%
+      \ifnum\chsM=\chsKA{\chsYd}\global\chsYb=\chsJ
+      \else\ifnum\chsM=\chsKB{\chsYd}\global\chsYc=\chsJ \fi\fi
+    \fi\fi
+    \expandafter\chsOrderScan
+  \fi}%
+\def\chsOrderShift{%
+  \ifnum\chsJ>1
+    \global\chsMV{\chsK+\chsJ}=\chsMV{\chsK+\chsJ-1}%
+    \global\advance\chsJ -1
+    \expandafter\chsOrderShift
+  \fi}%
+\def\chsOrderSwap#1{%
+  \global\chsM=\chsMV{\chsK+#1}%
+  \global\chsMV{\chsK+#1}=\chsMV{\chsK+\chsJ}%
+  \global\chsMV{\chsK+\chsJ}=\chsM}%
 \def\chsLoop#1#2{%
   \ifnum\chsIX{#1}<\chsCN{#1}%
     \ifnum\chsAL{#1}<\chsBE{#1}%
@@ -594,30 +828,63 @@
   \else \global\let\chsNext\chsGobbleTwo \fi
   \chsNext{#1}{#2}}%
 \long\def\chsGobbleTwo#1#2{}%
+% one move: a check extends the search by a ply (while the path is short)
 \def\chsLoopStep#1#2{%
-  \ifnum\chsIX{#1}<\chsNC{#1}\relax\chsPick{#1}\fi
+  \ifnum\chsIX{#1}<\chsNC{#1}\relax
+    \ifnum\chsIX{#1}<\chsSK{#1}\relax\else\chsPick{#1}\fi
+  \fi
   \global\advance\chsIX{#1} 1
   \global\chsM=\chsMV{#1*256+\chsIX{#1}}%
   \global\chsCU{#1}=\chsM
   \global\chsV=\chsBd{\chsTarget{\chsM}}%
   \ifnum\numexpr\chsV*\chsV\relax=36
     \global\chsScore=\numexpr100000-#1\relax
+    \global\chsYb=0
   \else
     \chsMake{#1}{\chsM}%
     \chsFlip
-    \global\chsAL{#1+1}=-\chsBE{#1}%
-    \global\chsBE{#1+1}=-\chsAL{#1}%
-    \edef\chsCall{\noexpand\chsSearch{\the\numexpr#1+1}{\the\numexpr#2-1}}%
-    \chsCall
-    \global\chsScore=-\chsRet
+    % late quiet moves are first searched a ply shallower with a null
+    % window, and searched again in full if they beat alpha
+    \global\chsYa=0
+    \ifnum#2>2 \ifnum\chsIX{#1}>3 \ifnum\chsIC{#1}=0 \ifnum\chsCP{#1}=0
+      \ifnum\chsFl=0 \global\chsYa=1 \fi
+    \fi\fi\fi\fi
+    \ifnum\chsYa=1
+      \global\chsAL{#1+1}=\numexpr-\chsAL{#1}-1\relax
+      \global\chsBE{#1+1}=-\chsAL{#1}%
+      \edef\chsCall{\noexpand\chsSearch{\the\numexpr#1+1}{\the\numexpr#2-2}}%
+      \chsCall
+      \global\chsScore=-\chsRet
+      \ifnum\chsScore>\chsAL{#1}\global\chsYa=0 \fi
+    \fi
+    \ifnum\chsYa=0
+      \global\chsAL{#1+1}=-\chsBE{#1}%
+      \global\chsBE{#1+1}=-\chsAL{#1}%
+      \edef\chsCall{\noexpand\chsSearch{\the\numexpr#1+1}{\the\numexpr#2-1}}%
+      \chsCall
+      \global\chsScore=-\chsRet
+    \fi
     \chsFlip
     \chsUnmake{#1}%
+    \global\chsYb=0
+    \ifnum\chsCP{#1}=0
+      \ifnum\chsFl=0 \global\chsYb=1 \fi
+      \ifnum\chsFl=6 \global\chsYb=1 \fi
+    \fi
   \fi
   \ifnum\chsScore>\chsBS{#1}%
     \global\chsBS{#1}=\chsScore
+    \global\chsBM{#1}=\chsCU{#1}%
     \ifnum#1=0 \global\chsBestMove=\chsCU{0}\fi
     \ifnum\chsScore>\chsAL{#1}\relax\global\chsAL{#1}=\chsScore\fi
   \fi
+  % a quiet move that refutes the line becomes a killer at this ply
+  \ifnum\chsYb=1 \ifnum\chsScore<\chsBE{#1}\else
+    \ifnum\chsCU{#1}=\chsKA{#1}\else
+      \global\chsKB{#1}=\chsKA{#1}%
+      \global\chsKA{#1}=\chsCU{#1}%
+    \fi
+  \fi\fi
   \chsLoop{#1}{#2}}%
 % bring the best tactical move forward: most valuable victim, least valuable
 % attacker, and a bonus for the piece a promotion makes
@@ -674,7 +941,8 @@
   \fi}%
 
 % -------------------------------------------------------------- root
-% \chsThink{depth}: iterative deepening; best move in \chsBestMove
+% \chsThink{depth}: iterative deepening; best move in \chsBestMove. The table
+% and killers are cleared first, so every move depends only on the game.
 \newcount\chsDepth \newcount\chsMaxDepth \newcount\chsRootScore
 \def\chsThink#1{%
   \global\chsNodes=0
@@ -682,7 +950,24 @@
   \global\chsDepth=1
   \global\chsMaxDepth=#1\relax
   \global\chsHI{\chsGL}=\chsHash
+  \global\chsI=0
+  \chsClearTT
+  \global\chsI=0
+  \chsClearKill
   \chsThinkLoop}%
+\def\chsClearTT{%
+  \ifnum\chsI<4096
+    \global\chsTK{\chsI}=0
+    \global\advance\chsI 1
+    \expandafter\chsClearTT
+  \fi}%
+\def\chsClearKill{%
+  \ifnum\chsI<20
+    \global\chsKA{\chsI}=0
+    \global\chsKB{\chsI}=0
+    \global\advance\chsI 1
+    \expandafter\chsClearKill
+  \fi}%
 \def\chsThinkLoop{%
   \ifnum\chsDepth>\chsMaxDepth \else
     \global\chsAL{0}=-1000000
@@ -691,22 +976,7 @@
     \chsCall
     \global\chsRootScore=\chsRet
     \global\advance\chsDepth 1
+    % a mate found is the shortest one; deeper iterations cannot improve it
+    \ifnum\numexpr\chsAbs{\chsRootScore}\relax>90000 \global\chsDepth=\numexpr\chsMaxDepth+1\relax \fi
     \expandafter\chsThinkLoop
-  \fi}%
-% at the root, search the previous iteration's best move first
-\def\chsRootOrder{%
-  \ifnum\chsBestMove=0 \else
-    \global\chsNC{0}=0
-    \global\chsJ=0
-    \chsRootFind
-  \fi}%
-\def\chsRootFind{%
-  \ifnum\chsJ<\chsCN{0}%
-    \global\advance\chsJ 1
-    \ifnum\chsMV{\chsJ}=\chsBestMove
-      \global\chsMV{\chsJ}=\chsMV{1}%
-      \global\chsMV{1}=\chsBestMove
-      \global\chsJ=\chsCN{0}%
-    \fi
-    \expandafter\chsRootFind
   \fi}%

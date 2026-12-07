@@ -1,0 +1,16 @@
+\documentclass{article}
+\usepackage{chess-engine}
+\makeatletter
+\def\chs@logitem#1{#1 }
+\newcount\plies
+% \playout{placement}{side}{depth}{max plies}: the engine plays both sides
+\def\playout#1#2#3#4{%
+  \ChessFEN{#1}{#2}\plies=0
+  \@whilenum\plies<#4\do{\ifchs@over\plies=#4 \else\ChessEngineMove[#3]\advance\plies1 \fi}%
+  \typeout{ENDGAME #1: \chs@status\space after \the\chsGL\space plies}%
+  \typeout{  \chs@log}}
+\begin{document}
+\playout{8/8/8/4k3/8/8/8/4K2Q}{w}{4}{80}
+\playout{8/8/8/4k3/8/8/8/R3K3}{w}{4}{120}
+\playout{8/8/3k4/8/8/8/3PK3/8}{w}{4}{60}
+\end{document}

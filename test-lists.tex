@@ -22,8 +22,9 @@
 \def\test#1#2{\ChessFEN{#1}{#2}\edef\k{\chs@keyloop{21}}\edef\e{\the\chsEval}%
   \chsThink{4}\edef\kk{\chs@keyloop{21}}\checklists
   \typeout{TEST #2 bad=\the\bad\space same=\ifx\k\kk Y\else N\fi\space evalsame=\ifnum\e=\chsEval Y\else N\fi\space best=\chs@movename{\chsBestMove}\space score=\the\chsRootScore\space nodes=\the\chsNodes}%
-  \chs@play{\chsBestMove}\checklists\edef\e{\the\chsEval}\chsEvalFull
-  \typeout{  after play bad=\the\bad\space eval incremental=\e\space full=\the\chsEval}}
+  \chs@play{\chsBestMove}\checklists\edef\e{\the\chsEval}\edef\h{\the\chsHash}\edef\ph{\the\chsPhase}\chsEvalFull
+  \typeout{  after play bad=\the\bad\space eval incremental=\e\space full=\the\chsEval\space
+    hash \ifnum\h=\chsHash same\else DIFFERENT\fi\space phase \ph/\the\chsPhase}}
 \newcount\pc
 \def\perft#1#2{\ifnum#2=0 \global\advance\pc1 \else\chsGen{#1}\global\chsIX{#1}=0 \perftloop{#1}{#2}\fi}
 \def\perftloop#1#2{\ifnum\chsIX{#1}<\chsCN{#1}\relax\global\advance\chsIX{#1}1

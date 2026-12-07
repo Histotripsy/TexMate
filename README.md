@@ -55,15 +55,24 @@ side with no legal move is told apart as mated or stalemated at every depth.
 
 - 10x12 mailbox board plus piece lists, so move generation walks only the
   side's own pieces.
-- Iterative-deepening negamax with alpha-beta. The previous iteration's best
-  root move is searched first.
-- Captures are searched first, most valuable victim / least valuable attacker,
-  with promotions ordered by the piece they make.
+- Iterative-deepening negamax with alpha-beta, stopped early once a mate is
+  found.
+- A 4,096-entry transposition table, cleared before every engine move so that
+  a move depends only on the game.
+- Move order: the stored best move, then captures by most valuable victim /
+  least valuable attacker (promotions by the piece they make), then two killer
+  moves per ply.
+- Null-move pruning (not in check, not with few pieces left) and late-move
+  reductions for quiet moves, re-searched in full when they beat alpha.
+- A side in check is searched a ply deeper, including at the first ply past
+  the horizon, so mates at the end of the line are seen.
 - A capture-only quiescence search settles exchanges before scoring.
 - Evaluation is material plus the piece-square tables of the Simplified
   Evaluation Function (Michniewski), updated incrementally on make and unmake.
-- Positions are hashed (Zobrist keys from a Park-Miller generator) for
-  repetition detection.
+  The king's middlegame and endgame tables are blended by the material left,
+  and in a won endgame the losing king is driven to the edge.
+- Positions are hashed (Zobrist keys from a Park-Miller generator) for the
+  transposition table and repetition detection.
 - A move that captures the king scores as mate, so illegal moves lose by
   themselves inside the search. Root moves are checked for full legality.
 
@@ -81,13 +90,19 @@ side with no legal move is told apart as mated or stalemated at every depth.
 | Promotions (`n1n5/PPPk4/...`) | 24 | 496 | | |
 
 `test-lists.tex` searches tactical positions at depth 4 and checks that the
-board, evaluation and piece lists are restored exactly. It also confirms that
+board, evaluation, hash, game phase and piece lists are restored exactly. It also confirms that
 the engine finds Scholar's mate and plays Bxa6 in Kiwipete. `test-rules.tex`
 plays castling both ways, en passant, under-promotion and each kind of draw,
 and checks that the engine promotes and finds an under-promotion fork.
+`test-endgame.tex` has the engine play both sides of king and queen, king and
+rook, and king and pawn against a lone king: it mates in 13 and 22 moves and
+promotes the pawn. `test-bench.tex` reports best move, score and nodes for six
+positions.
 
 ## Speed
 
-About 3,000 to 5,000 nodes per second in XeTeX. Depth 3 takes well under a
-second per move from a typical middlegame position, and depth 4 a few seconds.
-The whole demo builds in about 27 s with an empty cache and under 4 s cached.
+About 2,000 nodes per second in XeTeX. The default depth is 4, which takes
+about 2 s per move in a typical middlegame. The six benchmark positions take
+29 s at depth 4, against 53 s for the version without the transposition
+table, killers and pruning. The whole demo (23 engine moves) builds in about
+55 s with an empty cache and under 4 s cached.

@@ -1,0 +1,473 @@
+% chess-core.tex -- the search engine, in TeX primitives (normal catcodes).
+% Every line that ends in a non-letter is closed with %, so that no space
+% token leaks out of a search that runs inside a paragraph.
+%
+% All state lives in one contiguous block of \count registers, addressed as
+% \count\numexpr\chsBase+offset\relax, and every assignment is \global so
+% that engine calls made inside groups (tabular cells, tikz scopes) persist.
+%
+% Board: 10x12 mailbox, a1 = 21, h8 = 98, 7 = off board.
+% Pieces: P=1 N=2 B=3 R=4 Q=5 K=6, white positive, black negative.
+% Moves: from*120 + to.
+
+% ------------------------------------------------------------ registers
+\newcount\chsFirstReg
+\edef\chsBase{\the\allocationnumber}%
+\count255=1
+\loop\ifnum\count255<6840
+  \expandafter\newcount\csname chs@reg@\the\count255\endcsname
+  \advance\count255 by 1
+\repeat
+\newcount\chsLastReg
+\ifnum\allocationnumber=\numexpr\chsBase+6840\relax\else
+  \errmessage{chess-engine: count registers are not contiguous}%
+\fi
+
+% offsets
+\def\chsOB{0}      % board, 120
+\def\chsOPS{200}   % piece-square values, 13 x 120, index (p+6)*120+sq
+\def\chsOMV{1800}  % move lists, 16 plies x 256, index ply*256+k (k from 1)
+\def\chsOQT{5900}  % quiet-move scratch, 256
+\def\chsOLG{6160}  % legal moves at the root, 256
+\def\chsOAL{6420}\def\chsOBE{6440}\def\chsOBS{6460}\def\chsOIX{6480}%
+\def\chsOCN{6500}\def\chsONC{6520}\def\chsOCP{6540}\def\chsOMO{6560}%
+\def\chsOES{6580}\def\chsOCU{6600}%
+\def\chsOCI{6620}  % per ply: list index of the captured piece
+\def\chsOPL{6640}  % piece lists: white 6641..6656, black 6661..6676
+\def\chsONP{6680}  % piece counts: white 6680, black 6681
+\def\chsOPI{6700}  % square -> index in its side's piece list, 120
+
+\def\chsBd#1{\count\numexpr\chsBase+#1\relax}%
+\def\chsPS#1#2{\count\numexpr\chsBase+\chsOPS+((#1)+6)*120+#2\relax}%
+\def\chsMV#1{\count\numexpr\chsBase+\chsOMV+#1\relax}%
+\def\chsQT#1{\count\numexpr\chsBase+\chsOQT+#1\relax}%
+\def\chsLG#1{\count\numexpr\chsBase+\chsOLG+#1\relax}%
+\def\chsAL#1{\count\numexpr\chsBase+\chsOAL+#1\relax}%
+\def\chsBE#1{\count\numexpr\chsBase+\chsOBE+#1\relax}%
+\def\chsBS#1{\count\numexpr\chsBase+\chsOBS+#1\relax}%
+\def\chsIX#1{\count\numexpr\chsBase+\chsOIX+#1\relax}%
+\def\chsCN#1{\count\numexpr\chsBase+\chsOCN+#1\relax}%
+\def\chsNC#1{\count\numexpr\chsBase+\chsONC+#1\relax}%
+\def\chsCP#1{\count\numexpr\chsBase+\chsOCP+#1\relax}%
+\def\chsMO#1{\count\numexpr\chsBase+\chsOMO+#1\relax}%
+\def\chsES#1{\count\numexpr\chsBase+\chsOES+#1\relax}%
+\def\chsCU#1{\count\numexpr\chsBase+\chsOCU+#1\relax}%
+\def\chsCI#1{\count\numexpr\chsBase+\chsOCI+#1\relax}%
+% #1 is a side (+1 white, -1 black)
+\def\chsPL#1#2{\count\numexpr\chsBase+\chsOPL+(1-(#1))/2*20+#2\relax}%
+\def\chsNP#1{\count\numexpr\chsBase+\chsONP+(1-(#1))/2\relax}%
+\def\chsPI#1{\count\numexpr\chsBase+\chsOPI+#1\relax}%
+
+\newcount\chsSide \newcount\chsEval \newcount\chsRet \newcount\chsBestMove
+\newcount\chsNodes \newcount\chsNCap \newcount\chsNQ \newcount\chsGP
+\newcount\chsT \newcount\chsS \newcount\chsD \newcount\chsV \newcount\chsP
+\newcount\chsTo \newcount\chsF \newcount\chsM \newcount\chsScore
+\newcount\chsI \newcount\chsJ \newcount\chsBJ \newcount\chsBSc \newcount\chsK
+\newcount\chsNLegal \newcount\chsPly
+\newcount\chsXa \newcount\chsXb \newcount\chsXc \newcount\chsXd
+\newif\ifchsFound
+\newif\ifchsQuiet \chsQuiettrue % false: generate captures only
+
+% |x| as an expandable integer expression
+\def\chsAbs#1{(\ifnum\numexpr#1\relax<\z@ 0-\fi(#1))}%
+% from and to of a move; (m-60)/120 rounds to the truncated quotient
+\def\chsFrom#1{((#1)-60)/120}%
+\def\chsTarget#1{((#1)-120*(((#1)-60)/120))}%
+
+% ------------------------------------------------ piece-square tables
+% Material plus the piece-square tables of the Simplified Evaluation Function
+% (T. Michniewski, chessprogramming.org). Each table is written from White's
+% side, rank 8 first; Black uses the mirror image with the sign flipped.
+% \chsLoadTable{piece}{material}{64 values}
+\def\chsLoadTable#1#2#3{%
+  \chsXa=0 % row from the top, 0..7
+  \chsXb=0 % file, 0..7
+  \@for\chs@v:=#3\do{%
+    \global\chsPS{#1}{21+\chsXb+10*(7-\chsXa)}=\numexpr#2+\chs@v\relax
+    \global\chsPS{-#1}{21+\chsXb+10*\chsXa}=\numexpr0-#2-\chs@v\relax
+    \advance\chsXb 1
+    \ifnum\chsXb=8 \chsXb=0 \advance\chsXa 1 \fi}}%
+\chsLoadTable{1}{100}{%
+   0,  0,  0,  0,  0,  0,  0,  0,
+  50, 50, 50, 50, 50, 50, 50, 50,
+  10, 10, 20, 30, 30, 20, 10, 10,
+   5,  5, 10, 25, 25, 10,  5,  5,
+   0,  0,  0, 20, 20,  0,  0,  0,
+   5, -5,-10,  0,  0,-10, -5,  5,
+   5, 10, 10,-20,-20, 10, 10,  5,
+   0,  0,  0,  0,  0,  0,  0,  0}%
+\chsLoadTable{2}{320}{%
+ -50,-40,-30,-30,-30,-30,-40,-50,
+ -40,-20,  0,  0,  0,  0,-20,-40,
+ -30,  0, 10, 15, 15, 10,  0,-30,
+ -30,  5, 15, 20, 20, 15,  5,-30,
+ -30,  0, 15, 20, 20, 15,  0,-30,
+ -30,  5, 10, 15, 15, 10,  5,-30,
+ -40,-20,  0,  5,  5,  0,-20,-40,
+ -50,-40,-30,-30,-30,-30,-40,-50}%
+\chsLoadTable{3}{330}{%
+ -20,-10,-10,-10,-10,-10,-10,-20,
+ -10,  0,  0,  0,  0,  0,  0,-10,
+ -10,  0,  5, 10, 10,  5,  0,-10,
+ -10,  5,  5, 10, 10,  5,  5,-10,
+ -10,  0, 10, 10, 10, 10,  0,-10,
+ -10, 10, 10, 10, 10, 10, 10,-10,
+ -10,  5,  0,  0,  0,  0,  5,-10,
+ -20,-10,-10,-10,-10,-10,-10,-20}%
+\chsLoadTable{4}{500}{%
+   0,  0,  0,  0,  0,  0,  0,  0,
+   5, 10, 10, 10, 10, 10, 10,  5,
+  -5,  0,  0,  0,  0,  0,  0, -5,
+  -5,  0,  0,  0,  0,  0,  0, -5,
+  -5,  0,  0,  0,  0,  0,  0, -5,
+  -5,  0,  0,  0,  0,  0,  0, -5,
+  -5,  0,  0,  0,  0,  0,  0, -5,
+   0,  0,  0,  5,  5,  0,  0,  0}%
+\chsLoadTable{5}{900}{%
+ -20,-10,-10, -5, -5,-10,-10,-20,
+ -10,  0,  0,  0,  0,  0,  0,-10,
+ -10,  0,  5,  5,  5,  5,  0,-10,
+  -5,  0,  5,  5,  5,  5,  0, -5,
+   0,  0,  5,  5,  5,  5,  0, -5,
+ -10,  5,  5,  5,  5,  5,  0,-10,
+ -10,  0,  5,  0,  0,  0,  0,-10,
+ -20,-10,-10, -5, -5,-10,-10,-20}%
+\chsLoadTable{6}{20000}{%
+ -30,-40,-40,-50,-50,-40,-40,-30,
+ -30,-40,-40,-50,-50,-40,-40,-30,
+ -30,-40,-40,-50,-50,-40,-40,-30,
+ -30,-40,-40,-50,-50,-40,-40,-30,
+ -20,-30,-30,-40,-40,-30,-30,-20,
+ -10,-20,-20,-20,-20,-20,-20,-10,
+  20, 20,  0,  0,  0,  0, 20, 20,
+  20, 30, 10,  0,  0, 10, 30, 20}%
+
+% evaluation from scratch, and the piece lists built from the board
+\def\chsEvalFull{%
+  \global\chsEval=0
+  \global\chsNP{1}=0
+  \global\chsNP{-1}=0
+  \global\chsT=21
+  \chsEvalLoop}%
+\def\chsEvalLoop{%
+  \ifnum\chsT<99
+    \global\chsV=\chsBd{\chsT}%
+    \ifnum\chsV=7 \else\ifnum\chsV=0 \else
+      \global\advance\chsEval\chsPS{\chsV}{\chsT}%
+      \ifnum\chsV>0 \global\chsXb=1 \else \global\chsXb=-1 \fi
+      \global\advance\chsNP{\chsXb} 1
+      \global\chsPL{\chsXb}{\chsNP{\chsXb}}=\chsT
+      \global\chsPI{\chsT}=\chsNP{\chsXb}%
+    \fi\fi
+    \global\advance\chsT 1
+    \expandafter\chsEvalLoop
+  \fi}%
+
+% ------------------------------------------------------ move generation
+% \chsAdd{to}: chsT is the from-square, chsV the contents of the target
+\def\chsAdd#1{%
+  \ifnum\chsV=0
+    \ifchsQuiet
+      \global\advance\chsNQ 1
+      \global\chsQT{\chsNQ}=\numexpr\chsT*120+#1\relax
+    \fi
+  \else
+    \global\advance\chsNCap 1
+    \global\chsMV{\chsGP*256+\chsNCap}=\numexpr\chsT*120+#1\relax
+  \fi}%
+\def\chsGen#1{%
+  \global\chsGP=#1\relax
+  \global\chsNCap=0 \global\chsNQ=0
+  \global\chsXa=0
+  \chsGenLoop
+  \global\chsI=0
+  \chsGenCopy
+  \global\chsCN{\chsGP}=\numexpr\chsNCap+\chsNQ\relax
+  \global\chsNC{\chsGP}=\chsNCap}%
+\def\chsGenCopy{%
+  \ifnum\chsI<\chsNQ
+    \global\advance\chsI 1
+    \global\chsMV{\chsGP*256+\chsNCap+\chsI}=\chsQT{\chsI}%
+    \expandafter\chsGenCopy
+  \fi}%
+% walk the side to move's piece list
+\def\chsGenLoop{%
+  \ifnum\chsXa<\chsNP{\chsSide}%
+    \global\advance\chsXa 1
+    \global\chsT=\chsPL{\chsSide}{\chsXa}%
+    \global\chsP=\numexpr\chsBd{\chsT}*\chsSide\relax
+    \chsGenPiece
+    \expandafter\chsGenLoop
+  \fi}%
+\def\chsGenPiece{%
+  \ifcase\chsP\relax
+  \or \chsGenPawn
+  \or \chsStep{8}\chsStep{12}\chsStep{19}\chsStep{21}%
+      \chsStep{-8}\chsStep{-12}\chsStep{-19}\chsStep{-21}%
+  \or \chsSlide{9}\chsSlide{11}\chsSlide{-9}\chsSlide{-11}%
+  \or \chsSlide{1}\chsSlide{10}\chsSlide{-1}\chsSlide{-10}%
+  \or \chsSlide{1}\chsSlide{10}\chsSlide{-1}\chsSlide{-10}%
+      \chsSlide{9}\chsSlide{11}\chsSlide{-9}\chsSlide{-11}%
+  \or \chsStep{1}\chsStep{10}\chsStep{-1}\chsStep{-10}%
+      \chsStep{9}\chsStep{11}\chsStep{-9}\chsStep{-11}%
+  \fi}%
+\def\chsStep#1{%
+  \global\chsV=\chsBd{\chsT+#1}%
+  \ifnum\chsV=7 \else
+    \ifnum\numexpr\chsV*\chsSide\relax>0 \else \chsAdd{\chsT+#1}\fi
+  \fi}%
+\def\chsSlide#1{%
+  \global\chsD=#1\relax
+  \global\chsS=\numexpr\chsT+\chsD\relax
+  \chsSlideLoop}%
+\def\chsSlideLoop{%
+  \global\chsV=\chsBd{\chsS}%
+  \ifnum\chsV=0
+    \chsAdd{\chsS}%
+    \global\advance\chsS\chsD
+    \expandafter\chsSlideLoop
+  \else
+    \ifnum\chsV=7 \else
+      \ifnum\numexpr\chsV*\chsSide\relax<0 \chsAdd{\chsS}\fi
+    \fi
+  \fi}%
+\def\chsGenPawn{%
+  \global\chsS=\numexpr\chsT+10*\chsSide\relax
+  \global\chsV=\chsBd{\chsS}%
+  \ifnum\chsV=0
+    \chsAdd{\chsS}%
+    \ifnum\chsSide=1
+      \ifnum\chsT<39 \chsPawnDouble \fi
+    \else
+      \ifnum\chsT>80 \chsPawnDouble \fi
+    \fi
+  \fi
+  \chsPawnCap{\chsS-1}%
+  \chsPawnCap{\chsS+1}}%
+\def\chsPawnDouble{%
+  \global\chsV=\chsBd{\chsS+10*\chsSide}%
+  \ifnum\chsV=0 \chsAdd{\chsS+10*\chsSide}\fi}%
+\def\chsPawnCap#1{%
+  \global\chsV=\chsBd{#1}%
+  \ifnum\chsV=7 \else
+    \ifnum\numexpr\chsV*\chsSide\relax<0 \chsAdd{#1}\fi
+  \fi}%
+
+% ------------------------------------------------------ make and unmake
+\def\chsMake#1#2{% ply, move
+  \global\chsM=\numexpr#2\relax
+  \global\chsF=\numexpr\chsFrom{\chsM}\relax
+  \global\chsTo=\numexpr\chsTarget{\chsM}\relax
+  \global\chsCU{#1}=\chsM
+  \global\chsMO{#1}=\chsBd{\chsF}%
+  \global\chsCP{#1}=\chsBd{\chsTo}%
+  \global\chsES{#1}=\chsEval
+  \global\chsP=\chsMO{#1}%
+  \ifnum\numexpr\chsP*\chsP\relax=1
+    \ifnum\chsTo>90 \global\chsP=\numexpr5*\chsP\relax
+    \else\ifnum\chsTo<29 \global\chsP=\numexpr5*\chsP\relax\fi\fi
+  \fi
+  \global\advance\chsEval\numexpr
+    \chsPS{\chsP}{\chsTo}-\chsPS{\chsMO{#1}}{\chsF}-\chsPS{\chsCP{#1}}{\chsTo}\relax
+  \global\chsBd{\chsTo}=\chsP
+  \global\chsBd{\chsF}=0
+  % piece lists: drop the captured piece (the side's last entry fills its slot)
+  \ifnum\chsCP{#1}=0 \else
+    \global\chsXb=\chsPI{\chsTo}%
+    \global\chsCI{#1}=\chsXb
+    \global\chsXc=\chsPL{-\chsSide}{\chsNP{-\chsSide}}%
+    \global\chsPL{-\chsSide}{\chsXb}=\chsXc
+    \global\chsPI{\chsXc}=\chsXb
+    \global\advance\chsNP{-\chsSide} -1
+  \fi
+  % and move the mover's entry
+  \global\chsXb=\chsPI{\chsF}%
+  \global\chsPL{\chsSide}{\chsXb}=\chsTo
+  \global\chsPI{\chsTo}=\chsXb}%
+% \chsUnmake{ply}: the side to move must be the side that made the move
+\def\chsUnmake#1{%
+  \global\chsM=\chsCU{#1}%
+  \global\chsF=\numexpr\chsFrom{\chsM}\relax
+  \global\chsTo=\numexpr\chsTarget{\chsM}\relax
+  \global\chsBd{\chsF}=\chsMO{#1}%
+  \global\chsBd{\chsTo}=\chsCP{#1}%
+  \global\chsEval=\chsES{#1}%
+  \global\chsXb=\chsPI{\chsTo}%
+  \global\chsPL{\chsSide}{\chsXb}=\chsF
+  \global\chsPI{\chsF}=\chsXb
+  \ifnum\chsCP{#1}=0 \else
+    \global\advance\chsNP{-\chsSide} 1
+    \global\chsXb=\chsCI{#1}%
+    \global\chsXc=\chsPL{-\chsSide}{\chsXb}%
+    \global\chsPL{-\chsSide}{\chsNP{-\chsSide}}=\chsXc
+    \global\chsPI{\chsXc}=\chsNP{-\chsSide}%
+    \global\chsPL{-\chsSide}{\chsXb}=\chsTo
+    \global\chsPI{\chsTo}=\chsXb
+  \fi}%
+\def\chsFlip{\global\chsSide=-\chsSide}%
+
+% -------------------------------------------------------------- search
+% \chsSearch{ply}{depth}: negamax, result in \chsRet (side to move's view)
+\def\chsSearch#1#2{%
+  \global\advance\chsNodes 1
+  \ifnum#2>0 \chsFull{#1}{#2}\else \chsQuiesce{#1}{#2}\fi}%
+\def\chsFull#1#2{%
+  \chsGen{#1}%
+  \ifnum#1=0 \chsRootOrder \fi
+  \global\chsBS{#1}=-1000000
+  \global\chsIX{#1}=0
+  \chsLoop{#1}{#2}%
+  \ifnum\chsCN{#1}=0 \global\chsRet=0 \else \global\chsRet=\chsBS{#1}\fi}%
+% quiescence: stand pat, then captures only, best victim first
+\def\chsQuiesce#1#2{%
+  \global\chsScore=\numexpr\chsSide*\chsEval\relax
+  \ifnum#1>10
+    \global\chsRet=\chsScore
+  \else\ifnum\chsScore<\chsBE{#1}%
+    \global\chsBS{#1}=\chsScore
+    \ifnum\chsScore>\chsAL{#1}\relax\global\chsAL{#1}=\chsScore\fi
+    \global\chsQuietfalse
+    \chsGen{#1}%
+    \global\chsQuiettrue
+    \global\chsIX{#1}=0
+    \chsLoop{#1}{#2}%
+    \global\chsRet=\chsBS{#1}%
+  \else
+    \global\chsRet=\chsScore
+  \fi\fi}%
+\def\chsLoop#1#2{%
+  \ifnum\chsIX{#1}<\chsCN{#1}%
+    \ifnum\chsAL{#1}<\chsBE{#1}%
+      \global\let\chsNext\chsLoopStep
+    \else \global\let\chsNext\chsGobbleTwo \fi
+  \else \global\let\chsNext\chsGobbleTwo \fi
+  \chsNext{#1}{#2}}%
+\long\def\chsGobbleTwo#1#2{}%
+\def\chsLoopStep#1#2{%
+  \ifnum\chsIX{#1}<\chsNC{#1}\relax\chsPick{#1}\fi
+  \global\advance\chsIX{#1} 1
+  \global\chsM=\chsMV{#1*256+\chsIX{#1}}%
+  \global\chsCU{#1}=\chsM
+  \global\chsV=\chsBd{\chsTarget{\chsM}}%
+  \ifnum\numexpr\chsV*\chsV\relax=36
+    \global\chsScore=\numexpr100000-#1\relax
+  \else
+    \chsMake{#1}{\chsM}%
+    \chsFlip
+    \global\chsAL{#1+1}=-\chsBE{#1}%
+    \global\chsBE{#1+1}=-\chsAL{#1}%
+    \edef\chsCall{\noexpand\chsSearch{\the\numexpr#1+1}{\the\numexpr#2-1}}%
+    \chsCall
+    \global\chsScore=-\chsRet
+    \chsFlip
+    \chsUnmake{#1}%
+  \fi
+  \ifnum\chsScore>\chsBS{#1}%
+    \global\chsBS{#1}=\chsScore
+    \ifnum#1=0 \global\chsBestMove=\chsCU{0}\fi
+    \ifnum\chsScore>\chsAL{#1}\relax\global\chsAL{#1}=\chsScore\fi
+  \fi
+  \chsLoop{#1}{#2}}%
+% move the most valuable victim / least valuable attacker capture to the front
+\def\chsPick#1{%
+  \global\chsK=\numexpr#1*256\relax
+  \global\chsJ=\chsIX{#1}%
+  \global\chsBJ=\chsJ
+  \global\chsBSc=-1000
+  \global\chsI=\chsNC{#1}%
+  \chsPickLoop
+  \ifnum\chsBJ=\chsIX{#1}\else
+    \global\chsM=\chsMV{\chsK+\chsBJ+1}%
+    \global\chsMV{\chsK+\chsBJ+1}=\chsMV{\chsK+\chsIX{#1}+1}%
+    \global\chsMV{\chsK+\chsIX{#1}+1}=\chsM
+  \fi}%
+\def\chsPickLoop{%
+  \ifnum\chsJ<\chsI
+    \global\chsM=\chsMV{\chsK+\chsJ+1}%
+    \global\chsS=\numexpr16*\chsAbs{\chsBd{\chsTarget{\chsM}}}%
+      -\chsAbs{\chsBd{\chsFrom{\chsM}}}\relax
+    \ifnum\chsS>\chsBSc \global\chsBSc=\chsS \global\chsBJ=\chsJ \fi
+    \global\advance\chsJ 1
+    \expandafter\chsPickLoop
+  \fi}%
+
+% ---------------------------------------------------------- legality
+% \ifchsFound <- the side to move can capture the enemy king
+\def\chsKingEnPrise{%
+  \chsGen{14}%
+  \global\chsFoundfalse
+  \global\chsI=0
+  \chsKEPLoop}%
+\def\chsKEPLoop{%
+  \ifnum\chsI<\chsNC{14}%
+    \global\advance\chsI 1
+    \global\chsV=\chsBd{\chsTarget{\chsMV{14*256+\chsI}}}%
+    \ifnum\numexpr\chsV*\chsV\relax=36 \global\chsFoundtrue \fi
+    \expandafter\chsKEPLoop
+  \fi}%
+\def\chsInCheck{\chsFlip\chsKingEnPrise\chsFlip}%
+\def\chsLegalList{%
+  \global\chsNLegal=0
+  \chsGen{12}%
+  \global\chsK=0
+  \chsLegalLoop}%
+\def\chsLegalLoop{%
+  \ifnum\chsK<\chsCN{12}%
+    \global\advance\chsK 1
+    \chsMake{13}{\chsMV{12*256+\chsK}}%
+    \chsFlip\chsKingEnPrise\chsFlip
+    \chsUnmake{13}%
+    \ifchsFound\else
+      \global\advance\chsNLegal 1
+      \global\chsLG{\chsNLegal}=\chsMV{12*256+\chsK}%
+    \fi
+    \expandafter\chsLegalLoop
+  \fi}%
+\def\chsIsLegal#1{%
+  \global\chsFoundfalse
+  \global\chsI=0
+  \global\chsM=\numexpr#1\relax
+  \chsIsLegalLoop}%
+\def\chsIsLegalLoop{%
+  \ifnum\chsI<\chsNLegal
+    \global\advance\chsI 1
+    \ifnum\chsLG{\chsI}=\chsM \global\chsFoundtrue \fi
+    \expandafter\chsIsLegalLoop
+  \fi}%
+
+% -------------------------------------------------------------- root
+% \chsThink{depth}: iterative deepening; best move in \chsBestMove
+\newcount\chsDepth \newcount\chsMaxDepth \newcount\chsRootScore
+\def\chsThink#1{%
+  \global\chsNodes=0
+  \global\chsBestMove=0
+  \global\chsDepth=1
+  \global\chsMaxDepth=#1\relax
+  \chsThinkLoop}%
+\def\chsThinkLoop{%
+  \ifnum\chsDepth>\chsMaxDepth \else
+    \global\chsAL{0}=-1000000
+    \global\chsBE{0}=1000000
+    \edef\chsCall{\noexpand\chsSearch{0}{\the\chsDepth}}%
+    \chsCall
+    \global\chsRootScore=\chsRet
+    \global\advance\chsDepth 1
+    \expandafter\chsThinkLoop
+  \fi}%
+% at the root, search the previous iteration's best move first
+\def\chsRootOrder{%
+  \ifnum\chsBestMove=0 \else
+    \global\chsNC{0}=0
+    \global\chsJ=0
+    \chsRootFind
+  \fi}%
+\def\chsRootFind{%
+  \ifnum\chsJ<\chsCN{0}%
+    \global\advance\chsJ 1
+    \ifnum\chsMV{\chsJ}=\chsBestMove
+      \global\chsMV{\chsJ}=\chsMV{1}%
+      \global\chsMV{1}=\chsBestMove
+      \global\chsJ=\chsCN{0}%
+    \fi
+    \expandafter\chsRootFind
+  \fi}%

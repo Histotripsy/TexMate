@@ -1,0 +1,93 @@
+% chess-pieces.tex -- cute TikZ pieces for chess-engine.sty (normal catcodes).
+% Each piece is drawn centred on (0,0) inside a unit square.
+\definecolor{chessLightSq}{HTML}{FFF4E8}
+\definecolor{chessDarkSq}{HTML}{B9DFC9}
+\definecolor{chessLastSq}{HTML}{FFE38A}
+\definecolor{chessFrame}{HTML}{7FB69A}
+\definecolor{chessWhiteBody}{HTML}{FFFBF2}
+\definecolor{chessWhiteLine}{HTML}{6B4F3A}
+\definecolor{chessWhiteFace}{HTML}{4A3527}
+\definecolor{chessBlackBody}{HTML}{6A5690}
+\definecolor{chessBlackLine}{HTML}{2E2140}
+\definecolor{chessBlackFace}{HTML}{FFF1F6}
+\definecolor{chessBlush}{HTML}{FF8FA8}
+\definecolor{chessGold}{HTML}{FFC94A}
+\definecolor{chessGoldLine}{HTML}{B07A12}
+\definecolor{chessLeaf}{HTML}{6CC07A}
+\definecolor{chessEar}{HTML}{FFB3C4}
+
+% #1 = piece type 1..6 (P N B R Q K), #2 = w or b
+\newcommand\chessCutePiece[2]{%
+  \if#2w%
+    \def\chessBody{chessWhiteBody}\def\chessLine{chessWhiteLine}\def\chessFace{chessWhiteFace}%
+  \else
+    \def\chessBody{chessBlackBody}\def\chessLine{chessBlackLine}\def\chessFace{chessBlackFace}%
+  \fi
+  % soft shadow
+  \fill[black, opacity=.13] (0,-0.38) ellipse [x radius=0.3, y radius=0.05];
+  % things that sit behind the head
+  \ifcase#1\relax\or\or
+    % knight ears
+    \draw[fill=\chessBody, draw=\chessLine, line width=.55pt, line join=round]
+      (-0.22,0.02) -- (-0.19,0.36) -- (-0.05,0.13) -- cycle;
+    \draw[fill=\chessBody, draw=\chessLine, line width=.55pt, line join=round]
+      (0.22,0.02) -- (0.19,0.36) -- (0.05,0.13) -- cycle;
+    \fill[chessEar] (-0.18,0.08) -- (-0.17,0.28) -- (-0.09,0.14) -- cycle;
+    \fill[chessEar] (0.18,0.08) -- (0.17,0.28) -- (0.09,0.14) -- cycle;
+  \fi
+  % base and body
+  \draw[fill=\chessBody, draw=\chessLine, line width=.55pt, rounded corners=1.5pt]
+    (-0.29,-0.38) -- (0.29,-0.38) -- (0.23,-0.29) -- (-0.23,-0.29) -- cycle;
+  \draw[fill=\chessBody, draw=\chessLine, line width=.55pt]
+    (0,-0.07) ellipse [x radius=0.27, y radius=0.245];
+  % hats
+  \ifcase#1\relax\or
+    % pawn: a sprout
+    \draw[chessLeaf!70!black, line width=.7pt, line cap=round] (0,0.17) -- (0,0.27);
+    \fill[chessLeaf, draw=chessLeaf!60!black, line width=.4pt, rotate around={30:(0.055,0.28)}]
+      (0.055,0.28) ellipse [x radius=0.06, y radius=0.03];
+    \fill[chessLeaf, draw=chessLeaf!60!black, line width=.4pt, rotate around={-30:(-0.05,0.25)}]
+      (-0.05,0.25) ellipse [x radius=0.045, y radius=0.024];
+  \or
+    % knight: a little tuft of mane
+    \fill[\chessLine] (-0.03,0.17) circle (0.03) (0.03,0.18) circle (0.028) (0,0.2) circle (0.03);
+  \or
+    % bishop: mitre with a slit and a bobble
+    \draw[fill=\chessBody, draw=\chessLine, line width=.55pt, line join=round]
+      (-0.13,0.11) .. controls (-0.13,0.25) and (-0.05,0.33) .. (0,0.37)
+      .. controls (0.05,0.33) and (0.13,0.25) .. (0.13,0.11) -- cycle;
+    \draw[\chessLine, line width=.55pt, line cap=round] (0.02,0.31) -- (0.07,0.2);
+    \fill[chessBlush, draw=\chessLine, line width=.4pt] (0,0.39) circle (0.03);
+  \or
+    % rook: battlements
+    \draw[fill=\chessBody, draw=\chessLine, line width=.55pt, line join=round]
+      (-0.17,0.1) -- (-0.17,0.3) -- (-0.095,0.3) -- (-0.095,0.23) -- (-0.035,0.23)
+      -- (-0.035,0.3) -- (0.035,0.3) -- (0.035,0.23) -- (0.095,0.23) -- (0.095,0.3)
+      -- (0.17,0.3) -- (0.17,0.1) -- cycle;
+  \or
+    % queen: tall crown with jewels
+    \draw[fill=chessGold, draw=chessGoldLine, line width=.55pt, line join=round]
+      (-0.15,0.11) -- (-0.18,0.31) -- (-0.085,0.2) -- (0,0.34) -- (0.085,0.2)
+      -- (0.18,0.31) -- (0.15,0.11) -- cycle;
+    \fill[chessBlush, draw=chessGoldLine, line width=.3pt]
+      (-0.18,0.31) circle (0.025) (0,0.34) circle (0.025) (0.18,0.31) circle (0.025);
+  \or
+    % king: crown with a cross
+    \draw[chessGoldLine, line width=2.2pt, line cap=round]
+      (0,0.27) -- (0,0.41) (-0.05,0.355) -- (0.05,0.355);
+    \draw[chessGold, line width=1.3pt, line cap=round]
+      (0,0.27) -- (0,0.41) (-0.05,0.355) -- (0.05,0.355);
+    \draw[fill=chessGold, draw=chessGoldLine, line width=.55pt, line join=round]
+      (-0.15,0.11) -- (-0.16,0.27) -- (-0.08,0.2) -- (0,0.27) -- (0.08,0.2)
+      -- (0.16,0.27) -- (0.15,0.11) -- cycle;
+  \fi
+  % face: eyes with highlights, blush, smile
+  \fill[white] (-0.09,-0.04) circle (0.055) (0.09,-0.04) circle (0.055);
+  \fill[black!85] (-0.085,-0.048) circle (0.034) (0.095,-0.048) circle (0.034);
+  \fill[white] (-0.075,-0.033) circle (0.013) (0.105,-0.033) circle (0.013);
+  \fill[chessBlush, opacity=.75]
+    (-0.175,-0.125) ellipse [x radius=0.045, y radius=0.026]
+    (0.175,-0.125) ellipse [x radius=0.045, y radius=0.026];
+  \draw[\chessFace, line width=.6pt, line cap=round]
+    (-0.035,-0.13) .. controls (-0.02,-0.165) and (0.02,-0.165) .. (0.035,-0.13);
+}

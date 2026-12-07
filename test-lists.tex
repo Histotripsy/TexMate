@@ -1,0 +1,39 @@
+\documentclass{article}
+\usepackage{chess-engine}
+\makeatletter
+\newcount\bad
+\def\checklists{%
+  \global\bad=0
+  \edef\nw{\the\chsNP{1}}\edef\nb{\the\chsNP{-1}}%
+  \@tempcnta=1 \loop\ifnum\@tempcnta<\numexpr\nw+1\relax
+    \edef\sq{\the\chsPL{1}{\@tempcnta}}%
+    \ifnum\chsBd{\sq}>0 \else\global\advance\bad1 \fi
+    \ifnum\chsPI{\sq}=\@tempcnta\else\global\advance\bad1 \fi
+    \advance\@tempcnta1 \repeat
+  \@tempcnta=1 \loop\ifnum\@tempcnta<\numexpr\nb+1\relax
+    \edef\sq{\the\chsPL{-1}{\@tempcnta}}%
+    \ifnum\chsBd{\sq}<0 \else\global\advance\bad1 \fi
+    \ifnum\chsPI{\sq}=\@tempcnta\else\global\advance\bad1 \fi
+    \advance\@tempcnta1 \repeat
+  \@tempcnta=21 \@tempcntb=0 \loop\ifnum\@tempcnta<99
+    \ifnum\chsBd{\@tempcnta}=7 \else\ifnum\chsBd{\@tempcnta}=0 \else\advance\@tempcntb1 \fi\fi
+    \advance\@tempcnta1 \repeat
+  \ifnum\@tempcntb=\numexpr\nw+\nb\relax\else\global\advance\bad100 \fi}
+\def\test#1#2{\ChessFEN{#1}{#2}\edef\k{\chs@keyloop{21}}\edef\e{\the\chsEval}%
+  \chsThink{4}\edef\kk{\chs@keyloop{21}}\checklists
+  \typeout{TEST #2 bad=\the\bad\space same=\ifx\k\kk Y\else N\fi\space evalsame=\ifnum\e=\chsEval Y\else N\fi\space best=\chs@movename{\chsBestMove}\space score=\the\chsRootScore\space nodes=\the\chsNodes}%
+  \chs@play{\chsBestMove}\checklists\edef\e{\the\chsEval}\chsEvalFull
+  \typeout{  after play bad=\the\bad\space eval incremental=\e\space full=\the\chsEval}}
+\newcount\pc
+\def\perft#1#2{\ifnum#2=0 \global\advance\pc1 \else\chsGen{#1}\global\chsIX{#1}=0 \perftloop{#1}{#2}\fi}
+\def\perftloop#1#2{\ifnum\chsIX{#1}<\chsCN{#1}\relax\global\advance\chsIX{#1}1
+    \chsMake{#1}{\chsMV{#1*256+\chsIX{#1}}}\chsFlip\chsKingEnPrise
+    \ifchsFound\else\edef\x{\noexpand\perft{\the\numexpr#1+1}{\the\numexpr#2-1}}\x\fi
+    \chsFlip\chsUnmake{#1}\perftloop{#1}{#2}\fi}
+\begin{document}
+\test{r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR}{w}
+\test{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}
+\test{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}
+\ChessFEN{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}\global\pc=0 \perft{0}{2}\typeout{PERFT pos3 d2=\the\pc\space (191 expected; no en passant capture is legal here)}
+\ChessFEN{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}\global\pc=0 \perft{0}{1}\typeout{PERFT kiwi d1=\the\pc\space (48 minus 2 castles = 46)}
+\end{document}

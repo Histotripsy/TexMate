@@ -1,0 +1,81 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{chess-engine}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\title{A Chess Engine in \TeX}
+\author{It plays while the PDF compiles}
+\date{}
+
+\begin{document}
+\maketitle
+
+Every engine move in this document is chosen while \TeX{} runs. The search is
+an iterative-deepening negamax with alpha--beta pruning, written in \TeX{}
+primitives over a block of count registers. Captures are searched first, most
+valuable victim first, and a capture-only quiescence search settles exchanges
+before a position is scored. The score is material plus piece-square bonuses,
+updated as moves are made and unmade. Searched positions are cached in
+\texttt{main.chesscache}, so recompiling an unchanged game does not search again.
+
+\section*{1. The engine plays itself}
+
+\ChessNewGame
+\begin{center}
+\begin{tabular}{@{}c@{\qquad}c@{\qquad}c@{}}
+\ChessEngineMoves{2}\ChessBoard[5mm] &
+\ChessEngineMoves{4}\ChessBoard[5mm] &
+\ChessEngineMoves{4}\ChessBoard[5mm] \\[2pt]
+\small after ply 2 & \small after ply 6 & \small after ply 10
+\end{tabular}
+\end{center}
+
+\ChessEngineMoves{10}
+\begin{center}
+\ChessBoard
+\end{center}
+\textbf{Moves:} \ChessLog\par
+\textbf{Last:} \ChessLastInfo.\par
+\textbf{Status:} \ChessStatus
+
+\section*{2. A mate in one}
+
+White to move. The black king is boxed in behind its own pawns.
+
+\ChessFEN{6k1/5ppp/8/8/8/8/5PPP/3R2K1}{w}
+\begin{center}
+\begin{tabular}{@{}c@{\qquad}c@{}}
+\ChessBoard[6mm] & \ChessEngineMove\ChessBoard[6mm] \\[2pt]
+\small before & \small after \texttt{\ChessLastMove}
+\end{tabular}
+\end{center}
+\textbf{Status:} \ChessStatus
+
+\section*{3. Saving the queen}
+
+White's queen came out early. A human plays \texttt{g8f6} for Black, attacking
+it, and the engine answers for White.
+
+\ChessFEN{r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR}{b}
+\ChessMove{g8f6}
+\begin{center}
+\begin{tabular}{@{}c@{\qquad}c@{}}
+\ChessBoard[6mm] & \ChessEngineMove\ChessBoard[6mm] \\[2pt]
+\small after \texttt{g8f6} & \small engine reply
+\end{tabular}
+\end{center}
+\textbf{Engine:} \ChessLastInfo.
+
+\section*{4. Playing against it}
+
+\begin{verbatim}
+\ChessNewGame                  % or \ChessFEN{<placement>}{w|b}
+\ChessMove{e2e4}               % your move, checked for legality
+\ChessEngineMove               % engine reply; [n] or \ChessSetDepth{n} for depth
+\ChessBoard[7mm]  \ChessStatus  \ChessLog  \ChessLastInfo
+\end{verbatim}
+Add a move, recompile, and the engine answers. Not implemented: castling, en
+passant, under-promotion, and draws by repetition or the fifty-move rule.
+
+\end{document}

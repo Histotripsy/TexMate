@@ -1,0 +1,217 @@
+% chess-engine.sty -- a chess engine that plays while LaTeX compiles.
+%
+% The search lives in chess-core.tex (TeX primitives, count registers):
+% iterative-deepening negamax with alpha-beta, captures first ordered by
+% most valuable victim / least valuable attacker, a capture-only quiescence
+% search, and an incrementally updated material + piece-square evaluation.
+% Engine moves are cached in \jobname.chesscache, so a recompile only
+% searches positions it has not seen before.
+%
+% Not implemented: castling, en passant, under-promotion, repetition and
+% fifty-move draws.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{chess-engine}[2026/12/07 v0.2 chess engine in TeX]
+\RequirePackage{tikz}
+\RequirePackage{graphicx}
+
+\input{chess-core.tex}
+\input{chess-pieces.tex}
+
+% ---------------------------------------------------------------- state
+\newcount\chs@r \newcount\chs@f \newcount\chs@n
+\newcount\chs@lastfrom \newcount\chs@lastto \newcount\chs@lastside
+\newcount\chs@lastscore \newcount\chs@lastnodes \newcount\chs@move
+\newif\ifchs@over \newif\ifchs@cached
+\def\chs@log{}
+\def\chs@status{}
+\def\chs@lastname{}
+
+% ------------------------------------------------------------- notation
+\def\chs@sqname#1{%
+  \ifcase\numexpr(#1)-10*(((#1)-5)/10)\relax\or a\or b\or c\or d\or e\or f\or g\or h\fi
+  \the\numexpr((#1)-5)/10-1\relax}
+\def\chs@movename#1{\chs@sqname{\chsFrom{#1}}\chs@sqname{\chsTarget{#1}}}
+\@namedef{chs@fl@a}{1}\@namedef{chs@fl@b}{2}\@namedef{chs@fl@c}{3}\@namedef{chs@fl@d}{4}
+\@namedef{chs@fl@e}{5}\@namedef{chs@fl@f}{6}\@namedef{chs@fl@g}{7}\@namedef{chs@fl@h}{8}
+\def\chs@sidename#1{\ifnum#1>0 White\else Black\fi}
+
+% ------------------------------------------------------------- position
+\@namedef{chs@pc@P}{1}\@namedef{chs@pc@N}{2}\@namedef{chs@pc@B}{3}
+\@namedef{chs@pc@R}{4}\@namedef{chs@pc@Q}{5}\@namedef{chs@pc@K}{6}
+\@namedef{chs@pc@p}{-1}\@namedef{chs@pc@n}{-2}\@namedef{chs@pc@b}{-3}
+\@namedef{chs@pc@r}{-4}\@namedef{chs@pc@q}{-5}\@namedef{chs@pc@k}{-6}
+
+% \ChessFEN{piece placement}{w|b}
+\newcommand\ChessFEN[2]{%
+  \chs@n=0
+  \loop\ifnum\chs@n<120 \global\chsBd{\chs@n}=7 \advance\chs@n 1 \repeat
+  \chs@r=0
+  \loop\ifnum\chs@r<8
+    {\chs@f=0
+     \loop\ifnum\chs@f<8 \global\chsBd{21+\chs@f+10*\chs@r}=0 \advance\chs@f 1 \repeat}%
+    \advance\chs@r 1
+  \repeat
+  \chs@r=7 \chs@f=0
+  \@tfor\chs@tok:=#1\do{%
+    \if/\chs@tok
+      \advance\chs@r -1 \chs@f=0
+    \else
+      \@ifundefined{chs@pc@\chs@tok}%
+        {\advance\chs@f\chs@tok\relax}%
+        {\global\chsBd{21+\chs@f+10*\chs@r}=\@nameuse{chs@pc@\chs@tok}\relax
+         \advance\chs@f 1 }%
+    \fi}%
+  \if b#2\global\chsSide=-1 \else\global\chsSide=1 \fi
+  \gdef\chs@log{}%
+  \gdef\chs@lastname{}%
+  \global\chs@lastfrom=0 \global\chs@lastto=0
+  \chsEvalFull
+  \chs@update}
+\newcommand\ChessNewGame{\ChessFEN{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}}
+
+\def\chs@update{%
+  \chsLegalList
+  \ifnum\chsNLegal=0
+    \global\chs@overtrue
+    \chsInCheck
+    \ifchsFound
+      \xdef\chs@status{Checkmate. \chs@sidename{-\chsSide} wins.}%
+    \else
+      \gdef\chs@status{Stalemate.}%
+    \fi
+  \else
+    \global\chs@overfalse
+    \chsInCheck
+    \xdef\chs@status{\chs@sidename{\chsSide} to move\ifchsFound\space(in check)\fi.}%
+  \fi}
+
+\def\chs@play#1{%
+  \global\chs@move=\numexpr#1\relax
+  \xdef\chs@lastname{\chs@movename{\chs@move}}%
+  \xdef\chs@log{\unexpanded\expandafter{\chs@log}\noexpand\chs@logitem{\chs@lastname}}%
+  \global\chs@lastfrom=\numexpr\chsFrom{\chs@move}\relax
+  \global\chs@lastto=\numexpr\chsTarget{\chs@move}\relax
+  \global\chs@lastside=\chsSide
+  \chsMake{15}{\chs@move}%
+  \chsFlip
+  \chs@update}
+
+% ---------------------------------------------------------------- moves
+% \ChessMove{e2e4}: a move for the side to move, checked for legality
+\newcommand\ChessMove[1]{\chs@human#1\@nil}
+\def\chs@human#1#2#3#4\@nil{%
+  \chs@n=\numexpr120*(\@nameuse{chs@fl@#1}+10*(#2+1))+\@nameuse{chs@fl@#3}+10*(#4+1)\relax
+  \chsIsLegal{\chs@n}%
+  \ifchsFound \chs@play{\chs@n}%
+  \else \PackageError{chess-engine}{Illegal move #1#2#3#4}{}\fi}
+
+% engine move cache: one line per searched position
+\def\chs@keysq#1{%
+  \ifcase\numexpr\chsBd{#1}+6\relax a\or b\or c\or d\or e\or f\or g\or h\or i\or j\or k\or l\or m\or\fi}
+\def\chs@keyloop#1{%
+  \ifnum#1<99 \chs@keysq{#1}\expandafter\chs@keyloop\expandafter{\the\numexpr#1+1\expandafter}\fi}
+\def\ChessCacheEntry#1#2#3#4{\expandafter\gdef\csname chs@c@#1\endcsname{{#2}{#3}{#4}}}
+\InputIfFileExists{\jobname.chesscache}{}{}
+\newwrite\chs@cacheout
+\immediate\openout\chs@cacheout=\jobname.chesscache\relax
+\def\chs@third#1#2#3{#3}
+
+% \ChessSetDepth{n}: default search depth in plies, before quiescence
+\def\chs@defdepth{3}
+\newcommand\ChessSetDepth[1]{\edef\chs@defdepth{\number#1}}
+% \ChessEngineMove[depth]: the engine searches and plays for the side to move
+\newcommand\ChessEngineMove[1][\chs@defdepth]{%
+  \ifchs@over\else
+    \edef\chs@key{\chs@keyloop{21}\ifnum\chsSide>0 w\else b\fi#1}%
+    \@ifundefined{chs@c@\chs@key}%
+      {\chsThink{#1}%
+       \chsIsLegal{\chsBestMove}%
+       \ifchsFound\else \global\chsBestMove=\chsLG{1}\fi
+       \global\chs@lastscore=\numexpr\chsSide*\chsRootScore\relax
+       \global\chs@lastnodes=\chsNodes
+       \global\chs@cachedfalse
+       \expandafter\xdef\csname chs@c@\chs@key\endcsname
+         {{\the\chsBestMove}{\the\chs@lastscore}{\the\chs@lastnodes}}}%
+      {\edef\chs@entry{\csname chs@c@\chs@key\endcsname}%
+       \global\chsBestMove=\expandafter\@firstofthree\chs@entry\relax
+       \global\chs@lastscore=\expandafter\@secondofthree\chs@entry\relax
+       \global\chs@lastnodes=\expandafter\chs@third\chs@entry\relax
+       \global\chs@cachedtrue}%
+    \immediate\write\chs@cacheout{\string\ChessCacheEntry{\chs@key}%
+      {\the\chsBestMove}{\the\chs@lastscore}{\the\chs@lastnodes}}%
+    \chs@play{\chsBestMove}%
+  \fi}
+\providecommand\@firstofthree[3]{#1}
+\providecommand\@secondofthree[3]{#2}
+% \ChessEngineMoves{n}[depth]
+\newcommand\ChessEngineMoves[1]{\@ifnextchar[{\chs@moves{#1}}{\chs@moves{#1}[\chs@defdepth]}}
+\def\chs@moves#1[#2]{%
+  \chs@r=0
+  \@whilenum\chs@r<#1\do{\advance\chs@r 1 \ChessEngineMove[#2]}}
+
+% ------------------------------------------------------------- drawing
+\AtBeginDocument{%
+  \@for\chs@c:=w,b\do{%
+    \@tempcnta=1
+    \@whilenum\@tempcnta<7\do{%
+      \expandafter\newsavebox\csname chs@box@\chs@c\the\@tempcnta\endcsname
+      \expandafter\sbox\csname chs@box@\chs@c\the\@tempcnta\endcsname{%
+        \begin{tikzpicture}[x=1cm, y=1cm]
+          \useasboundingbox (-0.5,-0.5) rectangle (0.5,0.5);
+          \begin{scope}[scale=1.15]
+          \expandafter\chessCutePiece\expandafter{\the\@tempcnta}{\chs@c}
+          \end{scope}
+        \end{tikzpicture}}%
+      \advance\@tempcnta 1 }}}
+
+% \ChessBoard[square size]
+\newcommand\ChessBoard[1][7mm]{%
+  \begingroup
+  \dimen@=#1\relax
+  \edef\chs@scale{\strip@pt\dimexpr\dimen@*65536/1864679\relax}%
+  \begin{tikzpicture}[x=#1, y=#1]
+    \foreach \chs@rr in {0,...,7} {
+      \foreach \chs@ff in {0,...,7} {
+        \edef\chs@sq{\the\numexpr21+\chs@ff+10*\chs@rr\relax}
+        \ifnum\chs@sq=\chs@lastfrom \def\chs@fill{chessLastSq}%
+        \else\ifnum\chs@sq=\chs@lastto \def\chs@fill{chessLastSq}%
+        \else\ifodd\numexpr\chs@rr+\chs@ff\relax \def\chs@fill{chessLightSq}%
+        \else \def\chs@fill{chessDarkSq}\fi\fi\fi
+        \fill[\chs@fill] (\chs@ff,\chs@rr) rectangle ++(1,1);
+        \edef\chs@p{\the\chsBd{\chs@sq}}
+        \ifnum\chs@p>0
+          \node[inner sep=0pt] at (\chs@ff+0.5,\chs@rr+0.5)
+            {\scalebox{\chs@scale}{\usebox{\csname chs@box@w\chs@p\endcsname}}};
+        \fi
+        \ifnum\chs@p<0
+          \node[inner sep=0pt] at (\chs@ff+0.5,\chs@rr+0.5)
+            {\scalebox{\chs@scale}{\usebox{\csname chs@box@b\the\numexpr-\chs@p\relax\endcsname}}};
+        \fi
+      }
+      \node[font=\sffamily\scriptsize, text=chessFrame!70!black] at (-0.4,\chs@rr+0.5)
+        {\the\numexpr\chs@rr+1\relax};
+      \node[font=\sffamily\scriptsize, text=chessFrame!70!black] at (\chs@rr+0.5,-0.4)
+        {\ifcase\chs@rr a\or b\or c\or d\or e\or f\or g\or h\fi};
+    }
+    \draw[chessFrame, line width=1.6pt, rounded corners=2pt] (0,0) rectangle (8,8);
+  \end{tikzpicture}%
+  \endgroup}
+
+% ------------------------------------------------------------ reporting
+\newcommand\ChessStatus{\chs@status}
+\newcommand\ChessLastMove{\chs@lastname}
+\newcommand\ChessLastInfo{%
+  \chs@sidename{\chs@lastside} played \texttt{\chs@lastname}
+  (score \the\chs@lastscore\ centipawns for White,
+  \the\chs@lastnodes\ nodes searched)}
+\newcommand\ChessLog{%
+  \begingroup
+  \chs@n=0
+  \def\chs@logitem##1{%
+    \advance\chs@n 1
+    \ifodd\chs@n \textbf{\the\numexpr(\chs@n+1)/2\relax.}~\fi
+    \texttt{##1} }%
+  \chs@log
+  \endgroup}
+
+\endinput

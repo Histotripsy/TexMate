@@ -5,13 +5,20 @@ A chess engine that plays while LaTeX compiles, with cute TikZ pieces.
 ```latex
 \usepackage{chess-engine}
 ...
-\ChessNewGame                 % or \ChessFEN{<placement>}{w|b}
+\ChessNewGame                 % or \ChessFEN{<placement>}{w|b}[KQkq][e3]
 \ChessMove{e2e4}              % a human move, checked for legality
+\ChessMove{e1g1}              % castling is the king's move
+\ChessMove{e7e8n}             % promotion; the letter defaults to q
 \ChessEngineMove              % the engine replies (depth 3; [n] or \ChessSetDepth{n})
 \ChessEngineMoves{10}         % ten engine moves in a row
 \ChessBoard[7mm]              % draw the position
 \ChessStatus \ChessLog \ChessLastInfo \ChessLastMove
 ```
+
+`\ChessFEN` takes the piece placement and the side to move. The optional
+castling rights (`KQkq`, any subset, or `-`) default to every right whose king
+and rook stand on their original squares. The optional en passant square
+defaults to `-`.
 
 Build:
 
@@ -28,10 +35,21 @@ file stays on disk by itself.
 | File | What it holds |
 |---|---|
 | `chess-core.tex` | The engine, in TeX primitives over a block of count registers |
-| `chess-engine.sty` | LaTeX interface: FEN, moves, cache, board drawing, reporting |
+| `chess-engine.sty` | LaTeX interface: FEN, moves, game state, cache, board drawing, reporting |
 | `chess-pieces.tex` | The TikZ pieces and board colours |
-| `main.tex` | Demo: self-play, a mate in one, a human move with an engine reply |
-| `test-perft.tex`, `test-lists.tex` | Move-generator and make/unmake checks |
+| `main.tex` | Demo: self-play, a mate in one, a human move with an engine reply, special moves |
+| `test-perft.tex`, `test-deep.tex` | Move-generator counts against the published perft values |
+| `test-lists.tex` | Make/unmake restores board, evaluation and piece lists |
+| `test-rules.tex` | Castling, en passant, promotion and every draw through the LaTeX interface |
+
+## Rules
+
+All of them: castling (rights, empty squares, no attacked square on the king's
+path), en passant, promotion to any piece, checkmate, and draws by stalemate,
+threefold repetition, the fifty-move rule and insufficient material.
+
+Inside the search, repetitions and the fifty-move rule score as draws, and a
+side with no legal move is told apart as mated or stalemated at every depth.
 
 ## Engine
 
@@ -39,30 +57,37 @@ file stays on disk by itself.
   side's own pieces.
 - Iterative-deepening negamax with alpha-beta. The previous iteration's best
   root move is searched first.
-- Captures are searched first, most valuable victim / least valuable attacker.
+- Captures are searched first, most valuable victim / least valuable attacker,
+  with promotions ordered by the piece they make.
 - A capture-only quiescence search settles exchanges before scoring.
 - Evaluation is material plus the piece-square tables of the Simplified
   Evaluation Function (Michniewski), updated incrementally on make and unmake.
+- Positions are hashed (Zobrist keys from a Park-Miller generator) for
+  repetition detection.
 - A move that captures the king scores as mate, so illegal moves lose by
   themselves inside the search. Root moves are checked for full legality.
 
 ## Checks
 
-`test-perft.tex` reproduces the standard perft counts: 20 / 400 / 8,902
-from the start position, 14 for the endgame test position, and 191 at depth 2
-for the same position. The promotion test gives 15 and 210, the published
-counts without under-promotions. `test-lists.tex` searches tactical
-positions at depth 4 and checks that the board, evaluation and piece lists are
-restored exactly. It also confirms that the engine finds Scholar's mate and
-plays Bxa6 in Kiwipete.
+`test-perft.tex` and `test-deep.tex` reproduce the published perft counts:
 
-## Not implemented
+| Position | Depth 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| Start | 20 | 400 | 8,902 | |
+| Kiwipete | 48 | 2,039 | 97,862 | |
+| Position 3 | 14 | 191 | 2,812 | 43,238 |
+| Position 4 | 6 | 264 | 9,467 | |
+| Position 5 | 44 | 1,486 | 62,379 | |
+| Promotions (`n1n5/PPPk4/...`) | 24 | 496 | | |
 
-Castling, en passant, under-promotion, and draws by repetition or the
-fifty-move rule. A mate found deep in the search can also be a stalemate,
-because stalemate is only told apart from mate at the root.
+`test-lists.tex` searches tactical positions at depth 4 and checks that the
+board, evaluation and piece lists are restored exactly. It also confirms that
+the engine finds Scholar's mate and plays Bxa6 in Kiwipete. `test-rules.tex`
+plays castling both ways, en passant, under-promotion and each kind of draw,
+and checks that the engine promotes and finds an under-promotion fork.
 
 ## Speed
 
 About 3,000 to 5,000 nodes per second in XeTeX. Depth 3 takes well under a
 second per move from a typical middlegame position, and depth 4 a few seconds.
+The whole demo builds in about 27 s with an empty cache and under 4 s cached.

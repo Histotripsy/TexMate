@@ -7,9 +7,10 @@
 \def\perftloop#1#2{%
   \ifnum\chsIX{#1}<\chsCN{#1}\relax
     \global\advance\chsIX{#1}1
-    \chsMake{#1}{\chsMV{#1*256+\chsIX{#1}}}\chsFlip\chsKingEnPrise
-    \ifchsFound\else\edef\x{\noexpand\perft{\the\numexpr#1+1}{\the\numexpr#2-1}}\x\fi
-    \chsFlip\chsUnmake{#1}%
+    \chsMake{#1}{\chsMV{#1*256+\chsIX{#1}}}%
+    \chsAttacked{\chsKS{\chsSide}}{-\chsSide}%
+    \ifchsAtt\else\chsFlip\edef\x{\noexpand\perft{\the\numexpr#1+1}{\the\numexpr#2-1}}\x\chsFlip\fi
+    \chsUnmake{#1}%
     \perftloop{#1}{#2}%
   \fi}
 \def\runperft#1#2#3{\ChessFEN{#1}{#2}\global\pc=0 \perft{0}{#3}\typeout{PERFT #1 #2 d#3 = \the\pc}}
@@ -17,7 +18,11 @@
 \runperft{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}{1}
 \runperft{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}{2}
 \runperft{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}{3}
+\runperft{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}{1}
+\runperft{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}{2}
 \runperft{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}{1}
+\runperft{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}{2}
+\runperft{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}{3}
 \runperft{n1n5/PPPk4/8/8/8/8/4Kppp/5N1N}{b}{1}
 \runperft{n1n5/PPPk4/8/8/8/8/4Kppp/5N1N}{b}{2}
 \end{document}

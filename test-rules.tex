@@ -1,0 +1,54 @@
+\documentclass{article}
+\usepackage{chess-engine}
+\makeatletter
+% \expect{square}{piece}: report a board square
+\def\expect#1#2{\ifnum\chsBd{#1}=#2 \else\typeout{FAIL square #1 holds \the\chsBd{#1}, expected #2}\fi}
+\def\report#1{\typeout{RULES #1: \chs@status\space [\chs@log]}}
+\def\chs@logitem#1{#1 }
+\begin{document}
+% castling both ways, then the rights are gone
+\ChessNewGame
+\ChessMove{e2e4}\ChessMove{e7e5}\ChessMove{g1f3}\ChessMove{b8c6}
+\ChessMove{f1c4}\ChessMove{d7d6}\ChessMove{e1g1}
+\expect{27}{6}\expect{26}{4}\expect{25}{0}\expect{28}{0}
+\ChessMove{c8g4}\ChessMove{d2d3}\ChessMove{d8d7}\ChessMove{b1c3}\ChessMove{e8c8}
+\expect{93}{-6}\expect{94}{-4}\expect{95}{0}\expect{91}{0}
+\typeout{RULES rights after castling: \the\numexpr\chsCR\relax\space (expected 0)}
+\report{castling}
+% en passant
+\ChessFEN{rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR}{b}[KQkq]
+\ChessMove{d7d5}\ChessMove{e5d6}
+\expect{84}{0}\expect{74}{1}
+\report{en passant}
+% en passant only right after the double push
+\ChessFEN{rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR}{b}[KQkq]
+\ChessMove{d7d5}\ChessMove{g1f3}\ChessMove{a7a6}
+\chsLegalList\chs@n=0 \chs@k=0
+\@whilenum\chs@n<\chsNLegal\do{\advance\chs@n1 \ifnum\numexpr\chsFlag{\chsLG{\chs@n}}\relax=1 \advance\chs@k1 \fi}
+\typeout{RULES late en passant moves: \the\chs@k\space (expected 0)}
+% under-promotion with a check
+\ChessFEN{8/1P3k2/8/8/8/8/8/K7}{w}
+\ChessMove{b7b8n}\expect{92}{2}
+\ChessFEN{8/1P3k2/8/8/8/8/8/K7}{w}
+\ChessMove{b7b8}\expect{92}{5}
+\report{promotion}
+% the engine promotes
+\ChessFEN{8/4P3/8/8/8/8/k7/7K}{w}
+\ChessEngineMove\report{engine promotes}
+% threefold repetition
+\ChessNewGame
+\ChessMove{g1f3}\ChessMove{g8f6}\ChessMove{f3g1}\ChessMove{f6g8}
+\ChessMove{g1f3}\ChessMove{g8f6}\ChessMove{f3g1}\ChessMove{f6g8}
+\report{repetition}
+% stalemate and insufficient material
+\ChessFEN{7k/5Q2/6K1/8/8/8/8/8}{b}\report{stalemate}
+\ChessFEN{8/8/8/4k3/8/8/8/4K2N}{w}\report{insufficient}
+\ChessFEN{8/8/8/4k3/8/8/8/4K2R}{w}\report{rook is enough}
+% fifty-move rule
+\ChessFEN{8/8/8/4k3/8/8/8/R3K3}{w}\global\chsHM=99 \ChessMove{a1a2}\report{fifty moves}
+% engine castles when it is best and finds a mate
+\ChessFEN{r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R}{w}
+\ChessEngineMove\report{engine in Italian}\typeout{\chs@lastname}
+\ChessFEN{6k1/5ppp/8/8/8/8/5PPP/3R2K1}{w}
+\ChessEngineMove\report{mate in one}
+\end{document}

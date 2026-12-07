@@ -27,13 +27,13 @@
 \newcount\pc
 \def\perft#1#2{\ifnum#2=0 \global\advance\pc1 \else\chsGen{#1}\global\chsIX{#1}=0 \perftloop{#1}{#2}\fi}
 \def\perftloop#1#2{\ifnum\chsIX{#1}<\chsCN{#1}\relax\global\advance\chsIX{#1}1
-    \chsMake{#1}{\chsMV{#1*256+\chsIX{#1}}}\chsFlip\chsKingEnPrise
-    \ifchsFound\else\edef\x{\noexpand\perft{\the\numexpr#1+1}{\the\numexpr#2-1}}\x\fi
-    \chsFlip\chsUnmake{#1}\perftloop{#1}{#2}\fi}
+    \chsMake{#1}{\chsMV{#1*256+\chsIX{#1}}}\chsAttacked{\chsKS{\chsSide}}{-\chsSide}%
+    \ifchsAtt\else\chsFlip\edef\x{\noexpand\perft{\the\numexpr#1+1}{\the\numexpr#2-1}}\x\chsFlip\fi
+    \chsUnmake{#1}\perftloop{#1}{#2}\fi}
 \begin{document}
 \test{r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR}{w}
 \test{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}
 \test{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}
 \ChessFEN{8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8}{w}\global\pc=0 \perft{0}{2}\typeout{PERFT pos3 d2=\the\pc\space (191 expected; no en passant capture is legal here)}
-\ChessFEN{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}\global\pc=0 \perft{0}{1}\typeout{PERFT kiwi d1=\the\pc\space (48 minus 2 castles = 46)}
+\ChessFEN{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}\global\pc=0 \perft{0}{1}\typeout{PERFT kiwi d1=\the\pc\space (48 expected)}
 \end{document}

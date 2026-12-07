@@ -4,13 +4,12 @@
 % iterative-deepening negamax with alpha-beta, captures first ordered by
 % most valuable victim / least valuable attacker, a capture-only quiescence
 % search, and an incrementally updated material + piece-square evaluation.
-% Engine moves are cached in \jobname.chesscache, so a recompile only
-% searches positions it has not seen before.
-%
-% Not implemented: castling, en passant, under-promotion, repetition and
-% fifty-move draws.
+% All rules are played: castling, en passant, every promotion, and draws by
+% stalemate, threefold repetition, the fifty-move rule and insufficient
+% material. Engine moves are cached in \jobname.chesscache, so a recompile
+% only searches positions it has not seen before.
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{chess-engine}[2026/12/07 v0.2 chess engine in TeX]
+\ProvidesPackage{chess-engine}[2026/12/07 v0.3 chess engine in TeX]
 \RequirePackage{tikz}
 \RequirePackage{graphicx}
 
@@ -18,21 +17,27 @@
 \input{chess-pieces.tex}
 
 % ---------------------------------------------------------------- state
-\newcount\chs@r \newcount\chs@f \newcount\chs@n
+\newcount\chs@r \newcount\chs@f \newcount\chs@n \newcount\chs@k
 \newcount\chs@lastfrom \newcount\chs@lastto \newcount\chs@lastside
 \newcount\chs@lastscore \newcount\chs@lastnodes \newcount\chs@move
-\newif\ifchs@over \newif\ifchs@cached
+\newcount\chs@want \newcount\chs@base \newcount\chs@reps \newcount\chs@others
+\newif\ifchs@over
 \def\chs@log{}
 \def\chs@status{}
 \def\chs@lastname{}
+\def\chs@gamekey{}
 
 % ------------------------------------------------------------- notation
+% squares as a1..h8, moves as e2e4, e7e8q, e1g1 (castling)
 \def\chs@sqname#1{%
   \ifcase\numexpr(#1)-10*(((#1)-5)/10)\relax\or a\or b\or c\or d\or e\or f\or g\or h\fi
   \the\numexpr((#1)-5)/10-1\relax}
-\def\chs@movename#1{\chs@sqname{\chsFrom{#1}}\chs@sqname{\chsTarget{#1}}}
+\def\chs@movename#1{%
+  \chs@sqname{\chsFrom{#1}}\chs@sqname{\chsTarget{#1}}%
+  \ifcase\numexpr\chsFlag{#1}\relax\or\or n\or b\or r\or q\fi}
 \@namedef{chs@fl@a}{1}\@namedef{chs@fl@b}{2}\@namedef{chs@fl@c}{3}\@namedef{chs@fl@d}{4}
 \@namedef{chs@fl@e}{5}\@namedef{chs@fl@f}{6}\@namedef{chs@fl@g}{7}\@namedef{chs@fl@h}{8}
+\@namedef{chs@pr@n}{2}\@namedef{chs@pr@b}{3}\@namedef{chs@pr@r}{4}\@namedef{chs@pr@q}{5}
 \def\chs@sidename#1{\ifnum#1>0 White\else Black\fi}
 
 % ------------------------------------------------------------- position
@@ -41,8 +46,18 @@
 \@namedef{chs@pc@p}{-1}\@namedef{chs@pc@n}{-2}\@namedef{chs@pc@b}{-3}
 \@namedef{chs@pc@r}{-4}\@namedef{chs@pc@q}{-5}\@namedef{chs@pc@k}{-6}
 
-% \ChessFEN{piece placement}{w|b}
+% \ChessFEN{piece placement}{w|b}[castling][en passant]
+% Castling is KQkq-style or -; when omitted, a right is granted wherever the
+% king and that rook stand on their original squares. En passant is a
+% square such as e3, or - (the default).
 \newcommand\ChessFEN[2]{%
+  \def\chs@fenpl{#1}\def\chs@fenside{#2}%
+  \@ifnextchar[\chs@fenA{\chs@fenA[auto]}}
+\def\chs@fenA[#1]{\def\chs@fencr{#1}\@ifnextchar[\chs@fenB{\chs@fenB[-]}}
+\def\chs@fenB[#1]{\def\chs@fenep{#1}\chs@setup}
+\def\chs@auto{auto}
+\def\chs@dash{-}
+\def\chs@setup{%
   \chs@n=0
   \loop\ifnum\chs@n<120 \global\chsBd{\chs@n}=7 \advance\chs@n 1 \repeat
   \chs@r=0
@@ -52,6 +67,36 @@
     \advance\chs@r 1
   \repeat
   \chs@r=7 \chs@f=0
+  \expandafter\chs@parsepl\expandafter{\chs@fenpl}%
+  \if b\chs@fenside\global\chsSide=-1 \else\global\chsSide=1 \fi
+  % castling rights
+  \global\chsRK=0 \global\chsRQ=0 \global\chsRk=0 \global\chsRq=0
+  \ifx\chs@fencr\chs@auto
+    \ifnum\chsBd{25}=6
+      \ifnum\chsBd{28}=4 \global\chsRK=1 \fi
+      \ifnum\chsBd{21}=4 \global\chsRQ=1 \fi
+    \fi
+    \ifnum\chsBd{95}=-6
+      \ifnum\chsBd{98}=-4 \global\chsRk=1 \fi
+      \ifnum\chsBd{91}=-4 \global\chsRq=1 \fi
+    \fi
+  \else
+    \expandafter\chs@parsecr\expandafter{\chs@fencr}%
+  \fi
+  % en passant square
+  \ifx\chs@fenep\chs@dash \global\chsEP=0
+  \else \expandafter\chs@parseep\chs@fenep\@nil \fi
+  \global\chsHM=0
+  \global\chsGL=0
+  \chsEvalFull
+  \global\chsHI{0}=\chsHash
+  \xdef\chs@gamekey{\chs@keyloop{21}\chs@fenside\the\numexpr\chsCR\relax
+    \ifx\chs@fenep\chs@dash-\else\chs@fenep\fi:}%
+  \gdef\chs@log{}%
+  \gdef\chs@lastname{}%
+  \global\chs@lastfrom=0 \global\chs@lastto=0
+  \chs@update}
+\def\chs@parsepl#1{%
   \@tfor\chs@tok:=#1\do{%
     \if/\chs@tok
       \advance\chs@r -1 \chs@f=0
@@ -60,15 +105,19 @@
         {\advance\chs@f\chs@tok\relax}%
         {\global\chsBd{21+\chs@f+10*\chs@r}=\@nameuse{chs@pc@\chs@tok}\relax
          \advance\chs@f 1 }%
-    \fi}%
-  \if b#2\global\chsSide=-1 \else\global\chsSide=1 \fi
-  \gdef\chs@log{}%
-  \gdef\chs@lastname{}%
-  \global\chs@lastfrom=0 \global\chs@lastto=0
-  \chsEvalFull
-  \chs@update}
-\newcommand\ChessNewGame{\ChessFEN{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}}
+    \fi}}
+\def\chs@parsecr#1{%
+  \@tfor\chs@tok:=#1\do{%
+    \if K\chs@tok \global\chsRK=1 \fi
+    \if Q\chs@tok \global\chsRQ=1 \fi
+    \if k\chs@tok \global\chsRk=1 \fi
+    \if q\chs@tok \global\chsRq=1 \fi}}
+\def\chs@parseep#1#2\@nil{%
+  \global\chsEP=\numexpr\@nameuse{chs@fl@#1}+10*(#2+1)\relax}
+\newcommand\ChessNewGame{%
+  \ChessFEN{rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR}{w}[KQkq][-]}
 
+% game state after every move: mate, stalemate, and the drawing rules
 \def\chs@update{%
   \chsLegalList
   \ifnum\chsNLegal=0
@@ -77,43 +126,103 @@
     \ifchsFound
       \xdef\chs@status{Checkmate. \chs@sidename{-\chsSide} wins.}%
     \else
-      \gdef\chs@status{Stalemate.}%
+      \gdef\chs@status{Draw by stalemate.}%
     \fi
   \else
-    \global\chs@overfalse
-    \chsInCheck
-    \xdef\chs@status{\chs@sidename{\chsSide} to move\ifchsFound\space(in check)\fi.}%
+    \global\chs@overtrue
+    \chs@countreps
+    \chs@countmaterial
+    \ifnum\chsHM>99
+      \gdef\chs@status{Draw by the fifty-move rule.}%
+    \else\ifnum\chs@reps>1
+      \gdef\chs@status{Draw by threefold repetition.}%
+    \else\ifnum\chs@others=0
+      \gdef\chs@status{Draw by insufficient material.}%
+    \else
+      \global\chs@overfalse
+      \chsInCheck
+      \xdef\chs@status{\chs@sidename{\chsSide} to move\ifchsFound\space(in check)\fi.}%
+    \fi\fi\fi
+  \fi}
+% earlier occurrences of the current position since the last irreversible move
+\def\chs@countreps{%
+  \global\chs@reps=0
+  \chs@k=4
+  \@whilenum\chs@k<\numexpr\chsHM+1\relax\do{%
+    \ifnum\chs@k>\chsGL\else
+      \ifnum\chsHI{\chsGL-\chs@k}=\chsHash \global\advance\chs@reps 1 \fi
+    \fi
+    \advance\chs@k 2 }}
+% \chs@others = 0 when neither side can mate: bare kings, or one minor piece
+\def\chs@countmaterial{%
+  \global\chs@others=1
+  \ifnum\numexpr\chsNP{1}+\chsNP{-1}\relax<4
+    \global\chs@others=0
+    \chs@k=21
+    \@whilenum\chs@k<99\do{%
+      \chs@n=\chsBd{\chs@k}%
+      \ifnum\chs@n=7 \else
+        \ifnum\numexpr\chs@n*\chs@n\relax=1 \global\chs@others=1 \fi
+        \ifnum\numexpr\chs@n*\chs@n\relax=16 \global\chs@others=1 \fi
+        \ifnum\numexpr\chs@n*\chs@n\relax=25 \global\chs@others=1 \fi
+      \fi
+      \advance\chs@k 1 }%
   \fi}
 
 \def\chs@play#1{%
   \global\chs@move=\numexpr#1\relax
   \xdef\chs@lastname{\chs@movename{\chs@move}}%
   \xdef\chs@log{\unexpanded\expandafter{\chs@log}\noexpand\chs@logitem{\chs@lastname}}%
+  \xdef\chs@gamekey{\chs@gamekey\chs@lastname.}%
   \global\chs@lastfrom=\numexpr\chsFrom{\chs@move}\relax
   \global\chs@lastto=\numexpr\chsTarget{\chs@move}\relax
   \global\chs@lastside=\chsSide
   \chsMake{15}{\chs@move}%
   \chsFlip
+  \global\advance\chsGL 1
+  \global\chsHI{\chsGL}=\chsHash
   \chs@update}
 
 % ---------------------------------------------------------------- moves
-% \ChessMove{e2e4}: a move for the side to move, checked for legality
+% \ChessMove{e2e4}, \ChessMove{e1g1}, \ChessMove{e7e8n}: a move for the side
+% to move, checked for legality. A promotion without a letter makes a queen.
 \newcommand\ChessMove[1]{\chs@human#1\@nil}
-\def\chs@human#1#2#3#4\@nil{%
-  \chs@n=\numexpr120*(\@nameuse{chs@fl@#1}+10*(#2+1))+\@nameuse{chs@fl@#3}+10*(#4+1)\relax
-  \chsIsLegal{\chs@n}%
-  \ifchsFound \chs@play{\chs@n}%
-  \else \PackageError{chess-engine}{Illegal move #1#2#3#4}{}\fi}
+\def\chs@human#1#2#3#4#5\@nil{%
+  \chs@base=\numexpr120*(\@nameuse{chs@fl@#1}+10*(#2+1))+\@nameuse{chs@fl@#3}+10*(#4+1)\relax
+  \if\relax\detokenize{#5}\relax \chs@want=5 \else \chs@want=\@nameuse{chs@pr@#5}\relax \fi
+  \global\chs@move=0
+  \chs@n=0
+  \@whilenum\chs@n<\chsNLegal\do{%
+    \advance\chs@n 1
+    \ifnum\numexpr\chsMBase{\chsLG{\chs@n}}\relax=\chs@base
+      \chs@k=\numexpr\chsFlag{\chsLG{\chs@n}}\relax
+      \ifnum\chs@k>1 \ifnum\chs@k<6
+        \ifnum\chs@k=\chs@want \global\chs@move=\chsLG{\chs@n}\fi
+      \else \global\chs@move=\chsLG{\chs@n}\fi
+      \else \global\chs@move=\chsLG{\chs@n}\fi
+    \fi}%
+  \ifnum\chs@move=0
+    \PackageError{chess-engine}{Illegal move #1#2#3#4#5}{}%
+  \else
+    \chs@play{\chs@move}%
+  \fi}
 
-% engine move cache: one line per searched position
+% engine move cache: one line per searched game state. The key is the start
+% position plus every move played, so repetitions are cached correctly.
+% Numbers come first in each line; spaces that line wrapping puts into the
+% key are removed when it is read back.
 \def\chs@keysq#1{%
   \ifcase\numexpr\chsBd{#1}+6\relax a\or b\or c\or d\or e\or f\or g\or h\or i\or j\or k\or l\or m\or\fi}
 \def\chs@keyloop#1{%
   \ifnum#1<99 \chs@keysq{#1}\expandafter\chs@keyloop\expandafter{\the\numexpr#1+1\expandafter}\fi}
-\def\ChessCacheEntry#1#2#3#4{\expandafter\gdef\csname chs@c@#1\endcsname{{#2}{#3}{#4}}}
+\def\ChessCacheEntry#1#2#3#4{%
+  \edef\chs@tmp{\zap@space#4 \@empty}%
+  \expandafter\gdef\csname chs@c@\chs@tmp\endcsname{{#1}{#2}{#3}}}
 \InputIfFileExists{\jobname.chesscache}{}{}
 \newwrite\chs@cacheout
 \immediate\openout\chs@cacheout=\jobname.chesscache\relax
+\providecommand\@firstofthree[3]{#1}
+\providecommand\@secondofthree[3]{#2}
 \def\chs@third#1#2#3{#3}
 
 % \ChessSetDepth{n}: default search depth in plies, before quiescence
@@ -122,27 +231,23 @@
 % \ChessEngineMove[depth]: the engine searches and plays for the side to move
 \newcommand\ChessEngineMove[1][\chs@defdepth]{%
   \ifchs@over\else
-    \edef\chs@key{\chs@keyloop{21}\ifnum\chsSide>0 w\else b\fi#1}%
+    \edef\chs@key{\chs@gamekey d#1}%
     \@ifundefined{chs@c@\chs@key}%
       {\chsThink{#1}%
        \chsIsLegal{\chsBestMove}%
        \ifchsFound\else \global\chsBestMove=\chsLG{1}\fi
        \global\chs@lastscore=\numexpr\chsSide*\chsRootScore\relax
        \global\chs@lastnodes=\chsNodes
-       \global\chs@cachedfalse
        \expandafter\xdef\csname chs@c@\chs@key\endcsname
          {{\the\chsBestMove}{\the\chs@lastscore}{\the\chs@lastnodes}}}%
       {\edef\chs@entry{\csname chs@c@\chs@key\endcsname}%
        \global\chsBestMove=\expandafter\@firstofthree\chs@entry\relax
        \global\chs@lastscore=\expandafter\@secondofthree\chs@entry\relax
-       \global\chs@lastnodes=\expandafter\chs@third\chs@entry\relax
-       \global\chs@cachedtrue}%
-    \immediate\write\chs@cacheout{\string\ChessCacheEntry{\chs@key}%
-      {\the\chsBestMove}{\the\chs@lastscore}{\the\chs@lastnodes}}%
+       \global\chs@lastnodes=\expandafter\chs@third\chs@entry\relax}%
+    \immediate\write\chs@cacheout{\string\ChessCacheEntry
+      {\the\chsBestMove}{\the\chs@lastscore}{\the\chs@lastnodes}{\chs@key}}%
     \chs@play{\chsBestMove}%
   \fi}
-\providecommand\@firstofthree[3]{#1}
-\providecommand\@secondofthree[3]{#2}
 % \ChessEngineMoves{n}[depth]
 \newcommand\ChessEngineMoves[1]{\@ifnextchar[{\chs@moves{#1}}{\chs@moves{#1}[\chs@defdepth]}}
 \def\chs@moves#1[#2]{%
@@ -202,7 +307,13 @@
 \newcommand\ChessLastMove{\chs@lastname}
 \newcommand\ChessLastInfo{%
   \chs@sidename{\chs@lastside} played \texttt{\chs@lastname}
-  (score \the\chs@lastscore\ centipawns for White,
+  (\ifnum\chs@lastscore>90000
+     White mates in \the\numexpr(100001-\chs@lastscore)/2\relax,
+   \else\ifnum\chs@lastscore<-90000
+     Black mates in \the\numexpr(100001+\chs@lastscore)/2\relax,
+   \else
+     score \the\chs@lastscore\ centipawns for White,
+   \fi\fi
   \the\chs@lastnodes\ nodes searched)}
 \newcommand\ChessLog{%
   \begingroup

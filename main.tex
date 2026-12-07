@@ -16,8 +16,11 @@ an iterative-deepening negamax with alpha--beta pruning, written in \TeX{}
 primitives over a block of count registers. Captures are searched first, most
 valuable victim first, and a capture-only quiescence search settles exchanges
 before a position is scored. The score is material plus piece-square bonuses,
-updated as moves are made and unmade. Searched positions are cached in
-\texttt{main.chesscache}, so recompiling an unchanged game does not search again.
+updated as moves are made and unmade. The full rules are played: castling,
+en passant, promotion to any piece, and draws by stalemate, threefold
+repetition, the fifty-move rule and insufficient material. Searched positions
+are cached in \texttt{main.chesscache}, so recompiling an unchanged game does
+not search again.
 
 \section*{1. The engine plays itself}
 
@@ -67,15 +70,37 @@ it, and the engine answers for White.
 \end{center}
 \textbf{Engine:} \ChessLastInfo.
 
-\section*{4. Playing against it}
+\section*{4. Special moves}
+
+Castling is written as the king's move, \texttt{e1g1}. A pawn that has just
+made a double step can be taken en passant. In the third position the engine
+promotes to a knight, because the knight checks the king and forks the queen.
+
+\begin{center}
+\begin{tabular}{@{}c@{\quad}c@{\quad}c@{}}
+\ChessNewGame
+\ChessMove{e2e4}\ChessMove{e7e5}\ChessMove{g1f3}\ChessMove{b8c6}%
+\ChessMove{f1c4}\ChessMove{g8f6}\ChessMove{e1g1}\ChessBoard[4.6mm] &
+\ChessFEN{rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR}{b}[KQkq]%
+\ChessMove{d7d5}\ChessMove{e5d6}\ChessBoard[4.6mm] &
+\ChessFEN{8/2q1P1k1/8/8/8/8/8/K7}{w}%
+\ChessEngineMove\ChessBoard[4.6mm] \\[2pt]
+\small White castles, \texttt{e1g1} & \small \texttt{d7d5}, then \texttt{e5d6} &
+\small engine plays \texttt{\ChessLastMove}
+\end{tabular}
+\end{center}
+\textbf{Engine:} \ChessLastInfo.
+
+\section*{5. Playing against it}
 
 \begin{verbatim}
-\ChessNewGame                  % or \ChessFEN{<placement>}{w|b}
+\ChessNewGame                  % or \ChessFEN{<placement>}{w|b}[KQkq][e3]
 \ChessMove{e2e4}               % your move, checked for legality
+\ChessMove{e7e8n}              % promotion; the letter defaults to q
 \ChessEngineMove               % engine reply; [n] or \ChessSetDepth{n} for depth
 \ChessBoard[7mm]  \ChessStatus  \ChessLog  \ChessLastInfo
 \end{verbatim}
-Add a move, recompile, and the engine answers. Not implemented: castling, en
-passant, under-promotion, and draws by repetition or the fifty-move rule.
+Add a move, recompile, and the engine answers. \verb|\ChessStatus| reports
+check, mate, and every kind of draw.
 
 \end{document}

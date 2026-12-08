@@ -1,4 +1,4 @@
-# latex-chess
+# TexMate
 
 A chess engine that plays while LaTeX compiles, with cute TikZ pieces.
 

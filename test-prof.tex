@@ -1,0 +1,17 @@
+\documentclass{article}
+\usepackage{chess-engine}
+\makeatletter
+\newcount\cFull \newcount\cQ \newcount\cQgen \newcount\cGen \newcount\cMake \newcount\cCut \newcount\cCutFirst
+\let\oFull\chsFull \def\chsFull{\global\advance\cFull1 \oFull}
+\let\oQ\chsQuiesce \def\chsQuiesce{\global\advance\cQ1 \oQ}
+\let\oGen\chsGen \def\chsGen{\ifchsQuiet\global\advance\cGen1 \else\global\advance\cQgen1 \fi\oGen}
+\let\oMake\chsMake \def\chsMake{\global\advance\cMake1 \oMake}
+\let\oStore\chsStore
+\def\chsStore#1#2{\ifnum\chsYa=2 \global\advance\cCut1 \ifnum\chsIX{#1}=1 \global\advance\cCutFirst1 \fi\fi\oStore{#1}{#2}}
+\def\bench#1#2#3{\ChessFEN{#1}{#2}\cFull=0 \cQ=0 \cGen=0 \cQgen=0 \cMake=0 \cCut=0 \cCutFirst=0 \chsThink{#3}%
+  \typeout{PROF nodes \the\chsNodes\space full \the\cFull\space q \the\cQ\space gen \the\cGen\space qgen \the\cQgen\space make \the\cMake\space cut \the\cCut\space cutfirst \the\cCutFirst}}
+\begin{document}
+\bench{r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R}{w}{4}
+\bench{r1bq1rk1/pp2bppp/2n1pn2/2pp4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1}{w}{4}
+\bench{r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R}{w}{4}
+\end{document}

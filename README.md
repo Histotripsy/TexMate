@@ -120,3 +120,7 @@ benchmark positions take 16 s at depth 4 (53 s for the first version without
 the transposition table, killers and pruning) and 27 s at depth 5. The whole
 demo (23 engine moves) builds in about 26 s with an empty cache at depth 4,
 or 47 s with `\ChessSetDepth{5}`, and under 4 s cached.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

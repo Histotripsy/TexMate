@@ -3,7 +3,7 @@
 A chess engine that plays while LaTeX compiles, with cute TikZ pieces.
 
 ```latex
-\usepackage{chess-engine}
+\usepackage{TexMate}
 ...
 \ChessNewGame                 % or \ChessFEN{<placement>}{w|b}[KQkq][e3]
 \ChessMove{e4}                % a human move, checked for legality
@@ -41,7 +41,7 @@ file stays on disk by itself.
 | File | What it holds |
 |---|---|
 | `chess-core.tex` | The engine, in TeX primitives over a block of count registers |
-| `chess-engine.sty` | LaTeX interface: FEN, moves, game state, cache, board drawing, reporting |
+| `TexMate.sty` | LaTeX interface: FEN, moves, game state, cache, board drawing, reporting |
 | `chess-pieces.tex` | The TikZ pieces and board colours |
 | `main.tex` | Demo: self-play, a mate in one, a human move with an engine reply, special moves |
 | `test-perft.tex`, `test-deep.tex` | Move-generator counts against the published perft values |
